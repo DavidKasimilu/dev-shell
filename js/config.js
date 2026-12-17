@@ -1,0 +1,10 @@
+// Public values only. The Paystack SECRET keys (sk_test..., sk_live...) never go in this repo: they are Supabase secrets.
+export const CONFIG = {
+  SUPABASE_URL: 'https://nceblfeenegfzebeiivx.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_wc82l8uhVqffrUhY3-XTng_GtISnSLx',
+  PAYSTACK_PUBLIC_KEY: {
+    test: 'pk_test_f9bc53c6f5640bb20ca81bc3a9f827c82e232459',
+    live: 'pk_live_985bff6bfce899d7dd2b48d8305bc54850f050b7',
+  },
+  DEFAULT_CURRENCY: 'KES',
+};
