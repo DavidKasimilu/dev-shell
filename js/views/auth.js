@@ -5,7 +5,7 @@ import { esc, toast, withBusy } from '../ui.js';
 export function renderLogin(root, notice = '') {
   root.innerHTML = `
     <main class="auth-wrap"><form class="auth-card" id="login-form" autocomplete="on">
-      <div class="brand big"><span class="logo">Q</span><div><b>QuickSell</b><small>Developer Dashboard</small></div></div>
+      <div class="brand big"><img src="assets/logo.png" alt="QuickSell" /><div><b>QuickSell</b><small>Developer Dashboard</small></div></div>
       ${notice ? `<div class="notice bad">${esc(notice)}</div>` : ''}
       <label>Email<input type="email" name="email" required autocomplete="username" /></label>
       <label>PIN<input type="password" name="pin" required inputmode="numeric" autocomplete="current-password" /></label>
@@ -48,7 +48,7 @@ export async function changePin(email, current, next) {
 export function renderForcePin(root, admin, onDone) {
   root.innerHTML = `
     <main class="auth-wrap"><form class="auth-card" id="pin-form">
-      <div class="brand big"><span class="logo">Q</span><div><b>Set your own PIN</b><small>${esc(admin.email)}</small></div></div>
+      <div class="brand big"><img src="assets/logo.png" alt="QuickSell" /><div><b>Set your own PIN</b><small>${esc(admin.email)}</small></div></div>
       <div class="notice warn">You are using the starting PIN. Choose your own before you continue.</div>
       <label>Current PIN<input type="password" name="cur" required inputmode="numeric" autocomplete="current-password" /></label>
       <label>New PIN (8 to 12 digits)<input type="password" name="next" required inputmode="numeric" autocomplete="new-password" /></label>

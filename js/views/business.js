@@ -1,6 +1,7 @@
 // One business: who they are, their subscription (edit), devices (sign one out), payments.
 import { supabase } from '../supabase.js';
 import { state } from '../state.js';
+import { renderChecklist, loadSteps } from './checklist.js';
 import { esc, toast, withBusy, confirmDialog, stateBadge, fmtDate, fmtDateTime, fmtMoney, toInputDate, fromInputDate, quote, SOURCES } from '../ui.js';
 
 export async function renderBusiness(root, org) {
@@ -67,6 +68,37 @@ export async function renderBusiness(root, org) {
         <section class="card"><h2>People</h2><table><tbody>
           ${d.people.map((p) => `<tr><td>${esc(p.name || '-')}<br><small class="muted">${esc(p.email || '')}</small></td><td>${esc(p.role || '')}</td></tr>`).join('') || '<tr><td class="empty">No people.</td></tr>'}</tbody></table></section>
       </div>
+    </div>
+    <div class="grid two">
+      <section class="card" id="cl"></section>
+      <section class="card"><h2>Record a payment <small class="muted">(cash, bank or M-PESA to you)</small></h2>
+        ${sub ? `<div class="row gap">
+          <label class="grow">Amount<input type="number" id="pay-amt" min="0" step="0.01" ${dis} /></label>
+          <label class="grow">Months<input type="number" id="pay-mon" min="1" max="60" value="${esc(sub.period_months || 1)}" ${dis} /></label></div>
+          <label>Receipt or reference number<input type="text" id="pay-ref" ${dis} /></label>
+          <label>Note<input type="text" id="pay-note" placeholder="Optional" ${dis} /></label>
+          <button class="btn primary" id="pay-save" ${dis}>Record payment</button>
+          <p class="hint">The paid-until date moves forward by the months paid. A payment made early adds to the current end date.</p>` : '<p class="muted">Set up the subscription first.</p>'}
+      </section>
+    </div>
+    <div class="grid two">
+      <section class="card"><h2>Give free time</h2>
+        ${sub ? `<p class="muted">Adds free days to the ${sub.status === 'trial' ? 'trial' : 'paid-until date'}.</p>
+          <div class="row gap"><label class="grow">Days<input type="number" id="free-days" min="1" max="3650" value="30" ${dis} /></label>
+          <label class="grow" style="flex-basis:60%">Reason<input type="text" id="free-why" placeholder="For example: launch offer" ${dis} /></label></div>
+          <button class="btn primary" id="free-save" ${dis}>Add free days</button>` : '<p class="muted">Set up the subscription first.</p>'}
+      </section>
+      <section class="card"><h2>Discounts for the next payments</h2>
+        <table><tbody>${(d.discounts || []).map((x) => `<tr><td>${x.kind === 'percent' ? `${esc(x.value)}%` : fmtMoney(x.value)} off<br><small class="muted">${esc(x.reason || '')}${x.renewals_left != null ? ` &middot; next ${esc(x.renewals_left)} payments` : ''}${x.ends_at ? ` &middot; until ${fmtDate(x.ends_at)}` : ''}</small></td>
+          <td>${ro ? '' : `<button class="btn small danger" data-rmdisc="${esc(x.id)}">Remove</button>`}</td></tr>`).join('') || '<tr><td class="empty">No discounts.</td></tr>'}</tbody></table>
+        <div class="row gap" style="margin-top:10px">
+          <label class="grow">Type<select id="dc-kind" ${dis}><option value="percent">Percent</option><option value="fixed">Fixed amount</option></select></label>
+          <label class="grow">Value<input type="number" id="dc-val" min="0" step="0.01" ${dis} /></label>
+          <label class="grow">Next payments<input type="number" id="dc-n" min="1" placeholder="All" ${dis} /></label></div>
+        <label>Reason<input type="text" id="dc-why" placeholder="Optional" ${dis} /></label>
+        <button class="btn primary" id="dc-add" ${dis}>Add discount</button>
+        <p class="hint">Taken off when payments are made through Paystack (coming with the Paystack step). The "Client discount %" on the subscription is a standing discount.</p>
+      </section>
     </div>
     <section class="card"><h2>Payments</h2><table><thead><tr><th>Date</th><th>Via</th><th>Reference</th><th>Period</th><th>Amount</th><th>Status</th></tr></thead><tbody>
       ${d.payments.map((p) => `<tr><td>${fmtDate(p.paid_at || p.created_at)}</td><td>${esc(SOURCES[p.source] || p.source)}</td><td>${esc(p.reference || '-')}</td>
@@ -146,4 +178,27 @@ export async function renderBusiness(root, org) {
       });
     };
   });
+
+  const again = () => renderBusiness(root, org);
+  loadSteps(org).then((steps) => {
+    const host = root.querySelector('#cl');
+    if (host) renderChecklist(host, d, steps, org, () => renderChecklist(host, d, steps, org));
+  });
+  const call = (btn, label, fn) => withBusy(btn, label, async () => { await fn(); again(); });
+  const rpc = async (name, args) => { const { data, error } = await supabase.rpc(name, args); if (error) throw new Error(error.message); return data; };
+  root.querySelector('#pay-save')?.addEventListener('click', (e) => call(e.target, 'Recording...', async () => {
+    const r = await rpc('dev_record_payment', { p_org: org, p: { amount: root.querySelector('#pay-amt').value, period_months: root.querySelector('#pay-mon').value,
+      reference: root.querySelector('#pay-ref').value, note: root.querySelector('#pay-note').value, currency: prices[sub.mode]?.currency || 'KES' } });
+    toast(`Payment recorded. Paid until ${fmtDate(r.period_to)}.`);
+  }));
+  root.querySelector('#free-save')?.addEventListener('click', (e) => call(e.target, 'Adding...', async () => {
+    const r = await rpc('dev_grant_free_days', { p_org: org, p_days: Number(root.querySelector('#free-days').value), p_reason: root.querySelector('#free-why').value });
+    toast(`Free time added. Now until ${fmtDate(r.until)}.`);
+  }));
+  root.querySelector('#dc-add')?.addEventListener('click', (e) => call(e.target, 'Adding...', async () => {
+    await rpc('dev_add_discount', { p_org: org, p: { kind: root.querySelector('#dc-kind').value, value: root.querySelector('#dc-val').value,
+      renewals_left: root.querySelector('#dc-n').value, reason: root.querySelector('#dc-why').value } });
+    toast('Discount added.');
+  }));
+  root.querySelectorAll('[data-rmdisc]').forEach((b) => { b.onclick = () => call(b, 'Removing...', async () => { await rpc('dev_remove_discount', { p_id: b.dataset.rmdisc }); toast('Discount removed.'); }); });
 }

@@ -29,6 +29,7 @@ export async function renderOverview(root) {
       ${card('In grace period', by.grace ?? 0)}
       ${card('Expired / suspended', (by.read_only ?? 0) + (by.suspended ?? 0))}
     </div>
+    ${rows.some((b) => !b.subscription) ? `<div class="notice warn">${list.data.filter((b) => !b.subscription).length} registered business(es) have no plan yet. <a href="#/onboard">Onboard them</a></div>` : ''}
     <h2>Needs attention <small class="muted">(${state.mode} mode)</small></h2>
     ${attention.length ? `<div class="table-wrap"><table><thead><tr><th>Business</th><th>State</th><th>Ends</th><th>Devices</th></tr></thead><tbody>
       ${attention.map((b) => `<tr class="click" data-org="${esc(b.organization_id)}"><td>${esc(b.name || 'Unnamed')}</td><td>${stateBadge(b.state?.state)}</td>
