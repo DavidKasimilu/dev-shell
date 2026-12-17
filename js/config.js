@@ -7,4 +7,7 @@ export const CONFIG = {
     live: 'pk_live_985bff6bfce899d7dd2b48d8305bc54850f050b7',
   },
   DEFAULT_CURRENCY: 'KES',
+  // where clients register and where they install the POS (used on the onboarding page)
+  BACK_OFFICE_URL: 'https://quicksellke.com',
+  POS_URL: 'https://davidkasimilu.github.io/qs-pos-mobile/',
 };
