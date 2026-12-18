@@ -1,16 +1,16 @@
 // Sign-in (email + PIN) and the forced / voluntary PIN change.
 import { supabase } from '../supabase.js';
-import { esc, toast, withBusy } from '../ui.js';
+import { esc, toast, withBusy, onHold, holdLabel } from '../ui.js';
+import { VERSION } from '../config.js';
 
 export function renderLogin(root, notice = '') {
   root.innerHTML = `
     <main class="auth-wrap"><form class="auth-card" id="login-form" autocomplete="on">
-      <div class="brand big"><img src="assets/logo.png" alt="QuickSell" /><div><b>QuickSell</b><small>Developer Dashboard</small></div></div>
+      <div class="brand"><img src="assets/logo.png" alt="QuickSell" /><div><b>QuickSell</b><span class="ver">Devs ver${esc(VERSION)}</span></div></div>
       ${notice ? `<div class="notice bad">${esc(notice)}</div>` : ''}
       <label>Email<input type="email" name="email" required autocomplete="username" /></label>
       <label>PIN<input type="password" name="pin" required inputmode="numeric" autocomplete="current-password" /></label>
       <button class="btn primary block" type="submit">Sign in</button>
-      <p class="hint">Developer accounts only.</p>
     </form></main>`;
   const form = root.querySelector('#login-form');
   form.onsubmit = async (e) => {
@@ -48,23 +48,20 @@ export async function changePin(email, current, next) {
 export function renderForcePin(root, admin, onDone) {
   root.innerHTML = `
     <main class="auth-wrap"><form class="auth-card" id="pin-form">
-      <div class="brand big"><img src="assets/logo.png" alt="QuickSell" /><div><b>Set your own PIN</b><small>${esc(admin.email)}</small></div></div>
-      <div class="notice warn">You are using the starting PIN. Choose your own before you continue.</div>
+      <div class="brand"><img src="assets/logo.png" alt="QuickSell" /><div><b>Set your PIN</b><span class="ver">${esc(admin.email)}</span></div></div>
       <label>Current PIN<input type="password" name="cur" required inputmode="numeric" autocomplete="current-password" /></label>
       <label>New PIN (8 to 12 digits)<input type="password" name="next" required inputmode="numeric" autocomplete="new-password" /></label>
       <label>Repeat the new PIN<input type="password" name="again" required inputmode="numeric" autocomplete="new-password" /></label>
-      <button class="btn primary block" type="submit">Save PIN</button>
+      <button class="btn primary block hold-slot" type="button" id="pin-save">${holdLabel('key-round', 'Hold to save')}</button>
       <button class="btn block" type="button" id="pin-out">Sign out</button>
     </form></main>`;
   const form = root.querySelector('#pin-form');
   root.querySelector('#pin-out').onclick = () => supabase.auth.signOut().then(() => window.location.reload());
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    if (form.next.value !== form.again.value) { toast('The two new PINs are not the same.', 'bad'); return; }
-    await withBusy(form.querySelector('button[type=submit]'), 'Saving...', async () => {
-      await changePin(admin.email, form.cur.value, form.next.value);
-      toast('PIN changed.');
-      onDone();
-    });
-  };
+  form.onsubmit = (e) => e.preventDefault();
+  onHold(form.querySelector('#pin-save'), async () => {
+    if (form.next.value !== form.again.value) throw new Error('The two new PINs are not the same.');
+    await changePin(admin.email, form.cur.value, form.next.value);
+    toast('PIN changed.');
+    onDone();
+  });
 }

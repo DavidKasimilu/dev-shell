@@ -1,37 +1,44 @@
 import { supabase } from '../supabase.js';
 import { state } from '../state.js';
-import { esc, stateBadge, fmtDate, SOURCES } from '../ui.js';
+import { esc, stateBadge, fmtDate, SOURCES, icon } from '../ui.js';
+import { mountDateRange } from '../components/controls.js';
 
 export async function renderBusinesses(root) {
   const { data, error } = await supabase.rpc('dev_list_businesses');
   if (error) throw new Error(error.message);
   const all = (data || []).filter((b) => !b.subscription || b.subscription.mode === state.mode);
   root.innerHTML = `
-    <div class="row between"><h1>Businesses</h1></div>
     <div class="toolbar">
-      <input type="search" id="q" placeholder="Search business, owner or email" />
+      <div class="search grow-s">${icon('search', 18)}<input type="search" id="q" placeholder="Search" /></div>
       <select id="st"><option value="">All states</option><option value="none">Not set up</option><option value="trial">Trial</option><option value="active">Active</option>
         <option value="grace">Grace period</option><option value="read_only">Expired</option><option value="suspended">Suspended</option><option value="cancelled">Cancelled</option></select>
-      <span class="muted" id="count"></span>
+      <select id="src"><option value="">Any payment type</option>${Object.entries(SOURCES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
+      <div id="dr"></div>
+      <span class="count" id="count"></span>
     </div>
-    <div class="table-wrap"><table><thead><tr><th>Business</th><th>Owner</th><th>Shops</th><th>State</th><th>Devices</th><th>Ends</th><th>Paid via</th></tr></thead><tbody id="rows"></tbody></table></div>`;
+    <div class="table-wrap"><table class="stack"><thead><tr><th>Business</th><th>State</th><th>Devices</th><th>Ends</th><th>Paid via</th></tr></thead><tbody id="rows"></tbody></table></div>`;
+  let range = null;
+  mountDateRange(root.querySelector('#dr'), { label: 'Any end date', onChange: (v) => { range = v; paint(); } });
   const paint = () => {
     const q = root.querySelector('#q').value.trim().toLowerCase();
-    const st = root.querySelector('#st').value;
+    const st = root.querySelector('#st').value, src = root.querySelector('#src').value;
     const rows = all.filter((b) => (!st || (b.state?.state || 'none') === st)
+      && (!src || b.subscription?.source === src)
+      && (!range || (b.state?.ends_at && b.state.ends_at.slice(0, 10) >= range.from && b.state.ends_at.slice(0, 10) <= range.to))
       && (!q || [b.name, b.owner_name, b.owner_email].some((x) => String(x || '').toLowerCase().includes(q))));
     root.querySelector('#count').textContent = `${rows.length} of ${all.length}`;
     root.querySelector('#rows').innerHTML = rows.length ? rows.map((b) => `
       <tr class="click" data-org="${esc(b.organization_id)}">
-        <td><b>${esc(b.name || 'Unnamed')}</b></td>
-        <td>${esc(b.owner_name || '-')}<br><small class="muted">${esc(b.owner_email || '')}</small></td>
-        <td>${b.shops}</td><td>${stateBadge(b.state?.state || 'none')}</td>
-        <td>${b.subscription ? `${b.seats_active} / ${b.subscription.devices_allowed}` : `${b.seats_active} in use`}</td>
-        <td>${fmtDate(b.state?.ends_at)}</td><td>${esc(b.subscription ? (SOURCES[b.subscription.source] || b.subscription.source) : '-')}</td>
-      </tr>`).join('') : '<tr><td colspan="7" class="empty">No businesses match.</td></tr>';
+        <td data-l="Business"><span><b>${esc(b.name || 'Unnamed')}</b><span class="cell-sub">${esc(b.owner_email || b.owner_name || '')}</span></span></td>
+        <td data-l="State">${stateBadge(b.state?.state || 'none')}</td>
+        <td data-l="Devices">${b.subscription ? `${b.seats_active} / ${b.subscription.devices_allowed}` : `${b.seats_active} in use`}</td>
+        <td data-l="Ends">${fmtDate(b.state?.ends_at)}</td>
+        <td data-l="Paid via">${esc(b.subscription ? (SOURCES[b.subscription.source] || b.subscription.source) : '-')}</td>
+      </tr>`).join('') : '<tr><td colspan="5" class="empty">No businesses match.</td></tr>';
     root.querySelectorAll('tr[data-org]').forEach((tr) => { tr.onclick = () => { window.location.hash = `#/business/${encodeURIComponent(tr.dataset.org)}`; }; });
   };
   root.querySelector('#q').oninput = paint;
   root.querySelector('#st').onchange = paint;
+  root.querySelector('#src').onchange = paint;
   paint();
 }
