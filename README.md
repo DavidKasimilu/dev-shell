@@ -14,7 +14,7 @@ Control room for the whole platform. Plain HTML and JavaScript, no build step, s
 
 ## Set up
 1. Run these in the Supabase SQL editor, in order (each is safe to run again):
-   `20261223_platform_foundation.sql`, `20261224_platform_client_policy.sql`, `20261225_dev_directory.sql`, `20261226_dev_onboarding.sql`, `20261227_paystack.sql`.
+   `20261223_platform_foundation.sql`, `20261224_platform_client_policy.sql`, `20261225_dev_directory.sql`, `20261226_dev_onboarding.sql`, `20261227_paystack.sql`, `20261228_dev_analytics_terminal.sql`.
 2. Host this folder as a static site (same way as your other repos). Nothing to build.
 3. Sign in with `dev1@gmail.com` or `dev2@gmail.com`. You are asked to set your own PIN straight away.
 4. Set the Live price in **Pricing & rules** before onboarding paying clients.
@@ -32,3 +32,8 @@ How money flows: the server works out the price (never the browser) and creates 
 
 ## Roles
 `owner` and `finance` can change things; `support` can only look.
+
+## Analytics and Terminal
+
+- **Analytics** (`#/analytics`): income now and by month (Paystack vs direct), billing states, top businesses, app versions in use, renewals due, and POS sales if the `sales` table has `total` and `created_at`. Pick a date range at the top.
+- **Terminal** (`#/terminal`): fixed commands only, no free SQL. Type `help`. Examples: `systeminfo`, `ping db`, `ping fn`, `db status`, `db tables`, `jobs`, `paystack status`, `biz mama`, `sub mama`, `sessions mama`, `audit 10`. Commands that change data (`kick`, `grant`) only show what they would do until you add `--yes`, and run through the same audited functions as the buttons. The read-only support role cannot run them.
