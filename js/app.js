@@ -11,15 +11,19 @@ import { renderPricing } from './views/pricing.js';
 import { renderAudit } from './views/audit.js';
 import { renderSettings } from './views/settings.js';
 import { renderOnboard } from './views/onboard.js';
+import { renderAnalytics } from './views/analytics.js';
+import { renderTerminal } from './views/terminal.js';
 
 const root = document.getElementById('app');
 
 const NAV = [
   ['#/overview', 'Overview', renderOverview, 'layout-dashboard'],
+  ['#/analytics', 'Analytics', renderAnalytics, 'chart-column'],
   ['#/businesses', 'Businesses', renderBusinesses, 'store'],
   ['#/onboard', 'Onboard a client', renderOnboard, 'user-plus'],
   ['#/pricing', 'Pricing & rules', renderPricing, 'tag'],
   ['#/audit', 'Audit log', renderAudit, 'scroll-text'],
+  ['#/terminal', 'Terminal', renderTerminal, 'terminal'],
   ['#/settings', 'Settings', renderSettings, 'settings'],
 ];
 
@@ -131,7 +135,7 @@ async function route() {
   const view = $('#view');
   if (!view) return;
   const isBiz = hash.startsWith('#/business/');
-  const entry = isBiz ? NAV[1] : (NAV.find(([href]) => hash.startsWith(href)) || NAV[0]);
+  const entry = isBiz ? NAV.find((n) => n[0] === '#/businesses') : (NAV.find(([href]) => hash.startsWith(href)) || NAV[0]);
   $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === entry[0]));
   $('#crumb-section').textContent = isBiz ? 'Businesses' : '';
   $('#crumb-title').textContent = isBiz ? 'Business' : entry[1];
