@@ -1,6 +1,8 @@
 import { supabase } from './supabase.js';
 import { state } from './state.js';
-import { $, $$, esc, toast } from './ui.js';
+import { $, $$, esc, toast, icon } from './ui.js';
+import { VERSION } from './config.js';
+import { autoEnhance } from './components/controls.js';
 import { renderLogin, renderForcePin } from './views/auth.js';
 import { renderOverview } from './views/overview.js';
 import { renderBusinesses } from './views/businesses.js';
@@ -20,7 +22,6 @@ const NAV = [
   ['#/audit', 'Audit log', renderAudit, 'scroll-text'],
   ['#/settings', 'Settings', renderSettings, 'settings'],
 ];
-const icons = () => window.lucide?.createIcons({ root: document.body });
 
 async function loadAdmin() {
   const { data: { session } } = await supabase.auth.getSession();
@@ -49,23 +50,22 @@ function renderShell() {
   root.innerHTML = `
     <div class="app-shell">
       <aside class="sidebar" aria-label="Quick navigation">
-        <div class="rail-top"><button class="burger" id="rail-burger" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sb-drawer"><i data-lucide="menu"></i></button></div>
-        <nav class="rail-nav">${NAV.map(([href, label, , ic]) => `<a class="rail-link" href="${href}" data-nav="${href}" aria-label="${esc(label)}"><i data-lucide="${ic}"></i><span class="tip">${esc(label)}</span></a>`).join('')}</nav>
+        <div class="rail-top"><button class="burger" id="rail-burger" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sb-drawer">${icon('menu', 28)}</button></div>
+        <nav class="rail-nav">${NAV.map(([href, label, , ic]) => `<a class="rail-link" href="${href}" data-nav="${href}" aria-label="${esc(label)}">${icon(ic, 25)}<span class="tip">${esc(label)}</span></a>`).join('')}</nav>
       </aside>
       <aside class="nav-drawer" id="sb-drawer" aria-label="Main menu">
-        <nav class="sb-nav">${NAV.map(([href, label, , ic]) => `<a class="sb-link" href="${href}" data-nav="${href}"><i data-lucide="${ic}"></i><span>${esc(label)}</span></a>`).join('')}</nav>
-        <div class="drawer-foot"><img src="assets/logo.png" alt="" /><small>Developer Dashboard</small></div>
+        <nav class="sb-nav">${NAV.map(([href, label, , ic]) => `<a class="sb-link" href="${href}" data-nav="${href}">${icon(ic, 25)}<span>${esc(label)}</span></a>`).join('')}</nav>
+        <div class="drawer-foot"><img src="assets/logo.png" alt="" /><span class="ver">Devs ver${esc(VERSION)}</span></div>
       </aside>
       <div class="sb-backdrop hidden" id="sb-backdrop"></div>
       <div class="main-content">
         <header class="top-bar">
           <div class="top-left">
-            <button class="burger menu-btn" id="btn-menu" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sb-drawer"><i data-lucide="menu"></i></button>
+            <button class="burger menu-btn" id="btn-menu" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sb-drawer">${icon('menu', 28)}</button>
             <div class="crumb"><span class="crumb-section" id="crumb-section"></span><span class="crumb-sep" aria-hidden="true">/</span><h2 id="crumb-title">Overview</h2></div>
           </div>
           <div class="top-right">
-            <div class="mode" role="group" aria-label="Mode"><button data-mode="test">Test</button><button data-mode="live">Live</button></div>
-            <span class="top-sep" aria-hidden="true"></span>
+            <span class="test-chip" id="test-chip" hidden>${icon('flask-conical', 14)}Test</span>
             <button class="avatar-btn" id="btn-account" type="button" aria-label="Account" aria-haspopup="true"><span class="avatar">${esc(initials())}</span></button>
           </div>
         </header>
@@ -86,7 +86,6 @@ function renderShell() {
 
   $('#btn-account').onclick = (e) => { e.stopPropagation(); toggleAccount(); };
   document.addEventListener('click', (e) => { if (!e.target.closest('#acct-menu')) closeAccount(); });
-  $$('.mode button').forEach((b) => { b.onclick = () => { state.setMode(b.dataset.mode); paintMode(); route(); }; });
   paintMode();
   window.addEventListener('hashchange', route);
   route();
@@ -98,27 +97,32 @@ function toggleAccount() {
   const dark = document.documentElement.getAttribute('data-theme') === 'dark';
   const m = document.createElement('div');
   m.className = 'menu'; m.id = 'acct-menu'; m.setAttribute('role', 'menu');
-  m.innerHTML = `<div class="who"><b>${esc(state.admin.display_name || state.admin.email)}</b><small>${esc(state.admin.email)} &middot; ${esc(state.admin.role)}</small></div>
-    <button type="button" id="m-theme"><i data-lucide="${dark ? 'sun' : 'moon'}"></i><span>${dark ? 'Light theme' : 'Dark theme'}</span></button>
-    <a href="#/settings"><i data-lucide="key-round"></i><span>Change PIN</span></a>
-    <button type="button" id="m-out"><i data-lucide="log-out"></i><span>Sign out</span></button>`;
+  m.innerHTML = `<div class="who"><b>${esc(state.admin.display_name || state.admin.email)}</b><small>${esc(state.admin.email)}</small></div>
+    <div class="cap">Mode</div>
+    <div class="seg" id="seg-mode"><button type="button" data-mode="test" class="${state.mode === 'test' ? 'on' : ''}" aria-label="Test mode">${icon('flask-conical', 18)}Test</button><button type="button" data-mode="live" class="${state.mode === 'live' ? 'on' : ''}" aria-label="Live mode">${icon('radio', 18)}Live</button></div>
+    <div class="cap">Theme</div>
+    <div class="seg" id="seg-theme"><button type="button" data-theme="light" class="${dark ? '' : 'on'}" aria-label="Light theme">${icon('sun', 18)}</button><button type="button" data-theme="dark" class="${dark ? 'on' : ''}" aria-label="Dark theme">${icon('moon', 18)}</button></div>
+    <button type="button" id="m-out">${icon('log-out', 18)}<span>Sign out</span></button>`;
   document.body.appendChild(m);
-  icons();
-  m.querySelector('#m-theme').onclick = () => {
-    const next = dark ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    try { localStorage.setItem('dd-theme', next); } catch (e) { /* ignore */ }
-    closeAccount();
-  };
+  m.addEventListener('click', (e) => e.stopPropagation());
+  m.querySelectorAll('#seg-mode button').forEach((b) => { b.onclick = () => { state.setMode(b.dataset.mode); paintMode(); closeAccount(); route(); }; });
+  m.querySelectorAll('#seg-theme button').forEach((b) => {
+    b.onclick = () => {
+      document.documentElement.setAttribute('data-theme', b.dataset.theme);
+      try { localStorage.setItem('dd-theme', b.dataset.theme); } catch (e) { /* ignore */ }
+      closeAccount();
+    };
+  });
   m.querySelector('#m-out').onclick = async () => { await supabase.auth.signOut(); window.location.hash = ''; window.location.reload(); };
 }
 
 function paintMode() {
-  $$('.mode button').forEach((b) => b.classList.toggle('on', b.dataset.mode === state.mode));
+  const test = state.mode === 'test';
+  const chip = $('#test-chip'); if (chip) chip.hidden = !test;
   const banner = $('#mode-banner');
   if (banner) {
     banner.className = `mode-banner ${state.mode}`;
-    banner.textContent = state.mode === 'test' ? 'TEST MODE: test prices and test businesses. Nothing here charges real money.' : '';
+    banner.textContent = test ? 'Test mode: test prices and test businesses. No real money.' : '';
   }
 }
 
@@ -140,9 +144,9 @@ async function route() {
     console.error(e);
     view.innerHTML = `<div class="notice bad">${esc(e?.message || 'This page could not be loaded.')}</div>`;
   }
-  icons();
 }
 
+autoEnhance();
 window.addEventListener('dd:signed-in', boot);
 supabase.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') renderLogin(root); });
 boot().catch((e) => { console.error(e); root.innerHTML = `<div class="splash">${esc(e?.message || 'Could not start.')}</div>`; });

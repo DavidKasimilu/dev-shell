@@ -1,4 +1,6 @@
 // Small helpers shared by every screen.
+import { icon } from './icons.js';
+export { icon };
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -56,3 +58,32 @@ export function quote({ pricePerDevice, devices, months, periodDiscount = 0, cli
   const total = afterPeriod * (1 - Number(clientDiscount || 0) / 100);
   return { base, afterPeriod, total, periodDiscount: Number(periodDiscount || 0), clientDiscount: Number(clientDiscount || 0) };
 }
+
+// Hold-to-confirm button: the button fills while it is held and the action runs when it is full.
+// Releasing early cancels. Used for saving and deleting, so nothing important happens on a stray tap.
+export function holdLabel(ic, text) { return `${icon(ic, 18)}<span>${esc(text)}</span>`; }
+export function onHold(btn, fn, { ms = 900 } = {}) {
+  if (!btn) return;
+  let timer = null, busy = false;
+  btn.classList.add('hold');
+  btn.style.setProperty('--hold-ms', `${ms}ms`);
+  const start = () => {
+    if (busy || btn.disabled || timer) return;
+    btn.classList.add('holding');
+    timer = setTimeout(async () => {
+      timer = null; busy = true;
+      btn.classList.remove('holding'); btn.classList.add('busy'); btn.disabled = true;
+      try { await fn(); } catch (e) { toast(e?.message || 'Something went wrong.', 'bad'); }
+      finally { busy = false; btn.disabled = false; btn.classList.remove('busy'); }
+    }, ms);
+  };
+  const cancel = () => { if (timer) { clearTimeout(timer); timer = null; btn.classList.remove('holding'); } };
+  btn.addEventListener('pointerdown', (e) => { if (e.button > 0) return; start(); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => btn.addEventListener(ev, cancel));
+  btn.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); start(); } });
+  btn.addEventListener('keyup', cancel);
+  btn.addEventListener('blur', cancel);
+  btn.addEventListener('click', (e) => e.preventDefault());
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+export const copyText = async (text) => { try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch (e) { toast('Could not copy.', 'bad'); } };
