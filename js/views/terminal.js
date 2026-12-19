@@ -3,7 +3,7 @@
 import { supabase } from '../supabase.js';
 import { state } from '../state.js';
 import { VERSION } from '../config.js';
-import { fmtDateTime } from '../ui.js';
+import { fmtDateTime, icon, copyText } from '../ui.js';
 
 const HISTORY_KEY = 'dd-term-history';
 let cache = { at: 0, list: [] };
@@ -141,26 +141,48 @@ export function parseLine(line) {
   return { cmd: (tokens[0] || '').toLowerCase(), args, flags };
 }
 
+const NAME_CMDS = ['biz', 'sub', 'sessions', 'kick', 'grant'];   // commands whose first argument is a business
+
 export async function renderTerminal(root) {
-  root.innerHTML = `<div class="term" id="term"><div class="term-out" id="out" aria-live="polite"></div>
+  root.innerHTML = `<div class="term-wrap">
+    <div class="term-bar"><span class="muted">Type <kbd>Tab</kbd> to complete, <kbd>↑</kbd> for history. Changes need <kbd>--yes</kbd>.</span>
+      <span class="row" style="gap:8px"><button class="btn small" type="button" id="t-copy">${icon('copy', 16)}Copy output</button><button class="btn small" type="button" id="t-clear">Clear</button></span></div>
+    <div class="term" id="term"><div class="term-out" id="out" aria-live="polite"></div>
     <form class="term-line" id="line" autocomplete="off"><span class="prompt">${state.admin.email.split('@')[0]}@qs:~$</span>
-    <input id="cmd" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Command" /></form></div>`;
-  const out = root.querySelector('#out'), input = root.querySelector('#cmd'), term = root.querySelector('#term');
+    <input id="cmd" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Command" /></form>
+    <div class="term-sug" id="sug"></div>
+    <div class="term-hint" id="hint"></div></div></div>`;
+  const out = root.querySelector('#out'), input = root.querySelector('#cmd'), term = root.querySelector('#term'), sug = root.querySelector('#sug'), hint = root.querySelector('#hint');
   const print = (text, cls = '') => { String(text).split('\n').forEach((l) => { const d = document.createElement('div'); d.className = `ln ${cls}`; d.textContent = l; out.appendChild(d); }); term.scrollTop = term.scrollHeight; };
   print(`QuickSell Devs ver${VERSION}. Type help.`, 'dim');
-  let pos = history.length;
-  term.addEventListener('click', () => { if (!window.getSelection().toString()) input.focus(); });
+  let pos = history.length, options = [];
+  root.querySelector('#t-copy').onclick = () => copyText([...out.querySelectorAll('.ln')].map((l) => l.textContent).join('\n'));
+  root.querySelector('#t-clear').onclick = () => { out.innerHTML = ''; input.focus(); };
+  term.addEventListener('click', (e) => { if (!window.getSelection().toString() && !e.target.closest('button')) input.focus(); });
+
+  // suggestions: commands while typing the first word, business names after a command that takes one
+  const refresh = async () => {
+    const raw = input.value, v = raw.toLowerCase(), first = v.split(/\s+/)[0];
+    const c = COMMANDS[first];
+    hint.textContent = c && /\s/.test(raw) ? c[0] : '';
+    if (!/\s/.test(raw)) options = Object.keys(COMMANDS).filter((k) => v && k.startsWith(v) && k !== v).map((k) => ({ text: `${k} `, label: k }));
+    else if (NAME_CMDS.includes(first) && raw.split(/\s+/).length === 2) {
+      const frag = raw.split(/\s+/)[1].toLowerCase();
+      try { options = (await businesses()).filter((b) => !frag || String(b.name || '').toLowerCase().includes(frag)).slice(0, 6).map((b) => ({ text: `${first} ${/\s/.test(b.name || '') ? `"${b.name}"` : b.name} `, label: b.name || b.organization_id.slice(0, 8) })); } catch (e) { options = []; }
+    } else options = [];
+    sug.innerHTML = options.map((o, i) => `<button type="button" data-i="${i}">${o.label.replace(/</g, '&lt;')}</button>`).join('');
+  };
+  sug.onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) { input.value = options[Number(b.dataset.i)].text; input.focus(); refresh(); } };
+  input.addEventListener('input', refresh);
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowUp') { e.preventDefault(); pos = Math.max(0, pos - 1); input.value = history[pos] || ''; }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); pos = Math.min(history.length, pos + 1); input.value = history[pos] || ''; }
-    else if (e.key === 'Tab') {
-      e.preventDefault(); const v = input.value.trim().toLowerCase();
-      if (v && !v.includes(' ')) { const m = Object.keys(COMMANDS).filter((c) => c.startsWith(v)); if (m.length === 1) input.value = `${m[0]} `; else if (m.length) print(m.join('  '), 'dim'); }
-    } else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); out.innerHTML = ''; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); pos = Math.max(0, pos - 1); input.value = history[pos] || ''; refresh(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); pos = Math.min(history.length, pos + 1); input.value = history[pos] || ''; refresh(); }
+    else if (e.key === 'Tab') { e.preventDefault(); if (options.length) { input.value = options[0].text; refresh(); } }
+    else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); out.innerHTML = ''; }
   });
   root.querySelector('#line').onsubmit = async (e) => {
     e.preventDefault();
-    const line = input.value.trim(); input.value = ''; if (!line) return;
+    const line = input.value.trim(); input.value = ''; options = []; sug.innerHTML = ''; hint.textContent = ''; if (!line) return;
     history.push(line); pos = history.length;
     try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-50))); } catch (err) { /* ignore */ }
     print(`$ ${line}`, 'cmd');

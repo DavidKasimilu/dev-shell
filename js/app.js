@@ -1,6 +1,8 @@
 import { supabase } from './supabase.js';
 import { state } from './state.js';
-import { $, $$, esc, toast, icon, skeleton } from './ui.js';
+import { $, $$, esc, toast, icon, skeleton, getDensity, setDensity } from './ui.js';
+import { initPalette, openPalette, showShortcuts, modKey } from './palette.js';
+import { getAttention } from './data.js';
 import { VERSION } from './config.js';
 import { autoEnhance } from './components/controls.js';
 import { renderLogin, renderForcePin } from './views/auth.js';
@@ -16,16 +18,25 @@ import { renderTerminal } from './views/terminal.js';
 
 const root = document.getElementById('app');
 
-const NAV = [
-  ['#/overview', 'Overview', renderOverview, 'layout-dashboard'],
-  ['#/analytics', 'Analytics', renderAnalytics, 'chart-column'],
-  ['#/businesses', 'Businesses', renderBusinesses, 'store'],
-  ['#/onboard', 'Onboard a client', renderOnboard, 'user-plus'],
-  ['#/pricing', 'Pricing & rules', renderPricing, 'tag'],
-  ['#/audit', 'Audit log', renderAudit, 'scroll-text'],
-  ['#/terminal', 'Terminal', renderTerminal, 'terminal'],
-  ['#/settings', 'Settings', renderSettings, 'settings'],
+// Menu groups: Work (daily), Money, System. NAV is the flat list the router and the palette use.
+const GROUPS = [
+  ['Work', [
+    ['#/overview', 'Overview', renderOverview, 'layout-dashboard'],
+    ['#/businesses', 'Businesses', renderBusinesses, 'store'],
+    ['#/onboard', 'Onboard a client', renderOnboard, 'user-plus'],
+  ]],
+  ['Money', [
+    ['#/analytics', 'Analytics', renderAnalytics, 'chart-column'],
+    ['#/pricing', 'Pricing & rules', renderPricing, 'tag'],
+  ]],
+  ['System', [
+    ['#/audit', 'Audit log', renderAudit, 'scroll-text'],
+    ['#/terminal', 'Terminal', renderTerminal, 'terminal'],
+    ['#/settings', 'Settings', renderSettings, 'settings'],
+  ]],
 ];
+const NAV = GROUPS.flatMap(([g, items]) => items.map((it) => [...it, g]));
+const railWide = () => { try { const v = localStorage.getItem('dd-rail'); return v ? v === 'wide' : window.innerWidth >= 1280; } catch (e) { return false; } };
 
 async function loadAdmin() {
   const { data: { session } } = await supabase.auth.getSession();
@@ -52,13 +63,14 @@ function initials() { const n = (state.admin.display_name || state.admin.email |
 
 function renderShell() {
   root.innerHTML = `
-    <div class="app-shell">
-      <aside class="sidebar" aria-label="Quick navigation">
-        <div class="rail-top"><button class="burger" id="rail-burger" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sb-drawer">${icon('menu', 28)}</button></div>
-        <nav class="rail-nav">${NAV.map(([href, label, , ic]) => `<a class="rail-link" href="${href}" data-nav="${href}" aria-label="${esc(label)}">${icon(ic, 25)}<span class="tip">${esc(label)}</span></a>`).join('')}</nav>
+    <div class="app-shell ${railWide() ? 'wide' : ''}">
+      <aside class="sidebar" aria-label="Main navigation">
+        <div class="rail-top"><button class="burger" id="rail-burger" type="button" aria-label="Collapse or expand the menu" aria-expanded="${railWide()}">${icon('menu', 28)}</button><img class="rail-logo" src="assets/logo.png" alt="" /></div>
+        <nav class="rail-nav">${GROUPS.map(([g, items]) => `<div class="nav-group" role="group" aria-label="${esc(g)}"><span class="nav-cap">${esc(g)}</span>${items.map(([href, label, , ic]) => `<a class="rail-link" href="${href}" data-nav="${href}" aria-label="${esc(label)}">${icon(ic, 25)}<span class="rl-label">${esc(label)}</span><span class="tip">${esc(label)}</span></a>`).join('')}</div>`).join('')}</nav>
+        <div class="rail-foot"><span class="ver">Devs ver${esc(VERSION)}</span></div>
       </aside>
       <aside class="nav-drawer" id="sb-drawer" aria-label="Main menu">
-        <nav class="sb-nav">${NAV.map(([href, label, , ic]) => `<a class="sb-link" href="${href}" data-nav="${href}">${icon(ic, 25)}<span>${esc(label)}</span></a>`).join('')}</nav>
+        <nav class="sb-nav">${GROUPS.map(([g, items]) => `<div class="sb-cap">${esc(g)}</div>${items.map(([href, label, , ic]) => `<a class="sb-link" href="${href}" data-nav="${href}">${icon(ic, 25)}<span>${esc(label)}</span></a>`).join('')}`).join('')}</nav>
         <div class="drawer-foot"><img src="assets/logo.png" alt="" /><span class="ver">Devs ver${esc(VERSION)}</span></div>
       </aside>
       <div class="sb-backdrop hidden" id="sb-backdrop"></div>
@@ -70,6 +82,8 @@ function renderShell() {
           </div>
           <div class="top-right">
             <span class="test-chip" id="test-chip" hidden>${icon('flask-conical', 14)}Test</span>
+            <button class="search-btn" id="btn-search" type="button" aria-label="Search">${icon('search', 18)}<span>Search</span><kbd>${esc(modKey)} K</kbd></button>
+            <button class="ic-btn bell" id="btn-bell" type="button" aria-label="Notifications" aria-haspopup="true">${icon('bell', 20)}<span class="dot" id="bell-dot" hidden></span></button>
             <button class="avatar-btn" id="btn-account" type="button" aria-label="Account" aria-haspopup="true"><span class="avatar">${esc(initials())}</span></button>
           </div>
         </header>
@@ -80,16 +94,24 @@ function renderShell() {
   const drawer = $('#sb-drawer'), back = $('#sb-backdrop');
   const setDrawer = (open) => {
     drawer.classList.toggle('open', open); back.classList.toggle('hidden', !open);
-    $$('#rail-burger, #btn-menu').forEach((b) => b.setAttribute('aria-expanded', String(open)));
+    $('#btn-menu').setAttribute('aria-expanded', String(open));
   };
-  $('#rail-burger').onclick = () => setDrawer(!drawer.classList.contains('open'));
+  $('#rail-burger').onclick = () => {
+    const shell = $('.app-shell'); const wide = shell.classList.toggle('wide');
+    $('#rail-burger').setAttribute('aria-expanded', String(wide));
+    try { localStorage.setItem('dd-rail', wide ? 'wide' : 'slim'); } catch (e) { /* ignore */ }
+  };
   $('#btn-menu').onclick = () => setDrawer(!drawer.classList.contains('open'));
   back.onclick = () => setDrawer(false);
   drawer.addEventListener('click', (e) => { if (e.target.closest('a')) setDrawer(false); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { setDrawer(false); closeAccount(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { setDrawer(false); closeAccount(); closeBell(); } });
 
-  $('#btn-account').onclick = (e) => { e.stopPropagation(); toggleAccount(); };
-  document.addEventListener('click', (e) => { if (!e.target.closest('#acct-menu')) closeAccount(); });
+  $('#btn-account').onclick = (e) => { e.stopPropagation(); closeBell(); toggleAccount(); };
+  $('#btn-search').onclick = () => openPalette();
+  $('#btn-bell').onclick = (e) => { e.stopPropagation(); closeAccount(); toggleBell(); };
+  document.addEventListener('click', (e) => { if (!e.target.closest('#acct-menu')) closeAccount(); if (!e.target.closest('#bell-menu')) closeBell(); });
+  initPalette({ nav: NAV, actions: paletteActions() });
+  refreshBell();
   paintMode();
   paintThemeColor();
   window.addEventListener('hashchange', route);
@@ -107,6 +129,9 @@ function toggleAccount() {
     <div class="seg" id="seg-mode"><button type="button" data-mode="test" class="${state.mode === 'test' ? 'on' : ''}" aria-label="Test mode">${icon('flask-conical', 18)}Test</button><button type="button" data-mode="live" class="${state.mode === 'live' ? 'on' : ''}" aria-label="Live mode">${icon('radio', 18)}Live</button></div>
     <div class="cap">Theme</div>
     <div class="seg" id="seg-theme"><button type="button" data-theme="light" class="${dark ? '' : 'on'}" aria-label="Light theme">${icon('sun', 18)}</button><button type="button" data-theme="dark" class="${dark ? 'on' : ''}" aria-label="Dark theme">${icon('moon', 18)}</button></div>
+    <div class="cap">Table density</div>
+    <div class="seg" id="seg-density"><button type="button" data-density="comfortable" class="${getDensity() === 'comfortable' ? 'on' : ''}" aria-label="Comfortable rows">${icon('menu', 18)}Comfortable</button><button type="button" data-density="compact" class="${getDensity() === 'compact' ? 'on' : ''}" aria-label="Compact rows">${icon('rows-3', 18)}Compact</button></div>
+    <button type="button" id="m-keys">${icon('keyboard', 18)}<span>Keyboard shortcuts</span></button>
     <button type="button" id="m-out">${icon('log-out', 18)}<span>Sign out</span></button>`;
   document.body.appendChild(m);
   m.addEventListener('click', (e) => e.stopPropagation());
@@ -119,7 +144,49 @@ function toggleAccount() {
       closeAccount();
     };
   });
+  m.querySelectorAll('#seg-density button').forEach((b) => { b.onclick = () => { setDensity(b.dataset.density); closeAccount(); }; });
+  m.querySelector('#m-keys').onclick = () => { closeAccount(); showShortcuts(); };
   m.querySelector('#m-out').onclick = async () => { await supabase.auth.signOut(); window.location.hash = ''; window.location.reload(); };
+}
+
+// ---- notifications: what needs attention right now (the same list as the Overview) ----
+function closeBell() { $('#bell-menu')?.remove(); }
+async function refreshBell(force = false) {
+  const dot = $('#bell-dot'); if (!dot) return;
+  try {
+    const items = await getAttention(force);
+    dot.hidden = !items.length; dot.textContent = items.length > 9 ? '9+' : String(items.length);
+    $('#btn-bell').setAttribute('aria-label', items.length ? `Notifications, ${items.length} need attention` : 'Notifications');
+  } catch (e) { dot.hidden = true; }
+}
+async function toggleBell() {
+  if ($('#bell-menu')) return closeBell();
+  const m = document.createElement('div');
+  m.className = 'menu bell-menu'; m.id = 'bell-menu';
+  m.innerHTML = '<div class="who"><b>Needs attention</b></div><div class="bell-body"><i class="sk sk-line sk-w80" style="margin:12px"></i><i class="sk sk-line sk-w60" style="margin:12px"></i></div>';
+  document.body.appendChild(m);
+  m.addEventListener('click', (e) => { e.stopPropagation(); if (e.target.closest('a')) closeBell(); });
+  let items = [];
+  try { items = await getAttention(true); } catch (e) { m.querySelector('.bell-body').innerHTML = '<p class="muted" style="padding:12px;margin:0">Could not load.</p>'; return; }
+  const dot = $('#bell-dot'); if (dot) { dot.hidden = !items.length; dot.textContent = items.length > 9 ? '9+' : String(items.length); }
+  if (!$('#bell-menu')) return;
+  m.querySelector('.bell-body').innerHTML = items.length
+    ? items.slice(0, 6).map((it) => `<a class="bell-row" href="${esc(it.href || it.act[1])}"><span class="attn-ic ${it.tone}">${icon(it.ic, 18)}</span><span class="attn-main"><b>${esc(it.name || it.title)}</b><span>${esc(it.sub)}</span></span></a>`).join('') + `<a class="bell-all" href="#/overview">${items.length > 6 ? `See all ${items.length} on Overview` : 'Open Overview'}</a>`
+    : `<div class="empty-state" style="padding:var(--sp-6)"><span class="es-ic" style="background:var(--ok-bg);color:var(--ok)">${icon('circle-check', 22)}</span><b>All good</b><p>Nothing needs attention.</p></div>`;
+}
+
+function paletteActions() {
+  const setTheme = (t) => { document.documentElement.setAttribute('data-theme', t); try { localStorage.setItem('dd-theme', t); } catch (e) { /* ignore */ } paintThemeColor(); };
+  const dark = () => document.documentElement.getAttribute('data-theme') === 'dark';
+  return [
+    { label: 'Onboard a new client', icon: 'user-plus', kw: 'new add register start', run: () => { window.location.hash = '#/onboard'; } },
+    { label: 'Switch theme', sub: 'Light or dark', icon: 'moon', kw: 'dark light theme', run: () => setTheme(dark() ? 'light' : 'dark') },
+    { label: 'Switch to test mode', icon: 'flask-conical', kw: 'test mode sandbox', run: () => { state.setMode('test'); paintMode(); route(); refreshBell(true); } },
+    { label: 'Switch to live mode', icon: 'radio', kw: 'live mode production', run: () => { state.setMode('live'); paintMode(); route(); refreshBell(true); } },
+    { label: 'Toggle compact rows', icon: 'rows-3', kw: 'density compact comfortable tables', run: () => setDensity(getDensity() === 'compact' ? 'comfortable' : 'compact') },
+    { label: 'Keyboard shortcuts', sub: '?', icon: 'keyboard', kw: 'help keys', run: showShortcuts },
+    { label: 'Sign out', icon: 'log-out', kw: 'logout exit', run: async () => { await supabase.auth.signOut(); window.location.hash = ''; window.location.reload(); } },
+  ];
 }
 
 // colours the phone's browser bar to match the top bar
@@ -160,8 +227,10 @@ async function route() {
   // a light fade and 8px rise once the content is in (skipped for reduced-motion users by the CSS)
   void view.offsetWidth;
   view.classList.add('enter');
+  refreshBell();
 }
 
+setDensity(getDensity());
 autoEnhance();
 window.addEventListener('dd:signed-in', boot);
 supabase.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') renderLogin(root); });

@@ -8,7 +8,7 @@ const monthName = (s) => new Date(`${s}-01T00:00:00`).toLocaleDateString('en-GB'
 const enc = encodeURIComponent;
 
 // one entry per thing that needs doing, most urgent first
-function attentionItems(rows, analytics) {
+export function attentionItems(rows, analytics) {
   const items = [];
   const a = analytics;
   const stuck = (a?.failed || 0) + (a?.pending_stuck || 0);

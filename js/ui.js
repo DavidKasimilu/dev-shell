@@ -152,3 +152,10 @@ export function countUp(root = document) {
     requestAnimationFrame(tick);
   });
 }
+
+// ---- Phase 3 helpers: density (comfortable / compact) ----
+export const getDensity = () => { try { return localStorage.getItem('dd-density') === 'compact' ? 'compact' : 'comfortable'; } catch (e) { return 'comfortable'; } };
+export function setDensity(d) {
+  try { localStorage.setItem('dd-density', d); } catch (e) { /* ignore */ }
+  document.documentElement.setAttribute('data-density', d);
+}
