@@ -74,7 +74,7 @@ function currencyCards() {
     </section>
     <section class="card" id="fx-card">
       <h2>Exchange rates</h2>
-      <p class="muted">Used to show Tanzanian businesses their price in TZS and to work out the US dollars Paystack charges. Set them to match your bank or Paystack.</p>
+      <p class="muted">Used to show Tanzanian businesses their price in TZS and to work out the online payment charge.</p>
       <table class="stack"><tbody>${codes.map(row).join('')}</tbody></table>
       ${ro ? '' : `<div class="row gap" style="margin:12px 0;align-items:flex-end"><label class="grow">Add a currency<input type="text" id="fx-new" maxlength="3" placeholder="e.g. UGX" /></label>
         <label class="grow">1 unit = ? ${esc(fx.base)}<input type="number" id="fx-newv" min="0" step="any" placeholder="e.g. 0.035" /></label></div>
