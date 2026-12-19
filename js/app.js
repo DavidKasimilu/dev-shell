@@ -1,8 +1,8 @@
 import { supabase } from './supabase.js';
 import { state } from './state.js';
-import { $, $$, esc, toast, icon, skeleton, getDensity, setDensity } from './ui.js';
+import { $, $$, esc, toast, icon, skeleton, getDensity, setDensity, relTime } from './ui.js';
 import { initPalette, openPalette, showShortcuts, modKey } from './palette.js';
-import { getAttention } from './data.js';
+import { getAttention, getAudit, humanAction } from './data.js';
 import { VERSION } from './config.js';
 import { autoEnhance } from './components/controls.js';
 import { renderLogin, renderForcePin } from './views/auth.js';
@@ -163,16 +163,22 @@ async function toggleBell() {
   if ($('#bell-menu')) return closeBell();
   const m = document.createElement('div');
   m.className = 'menu bell-menu'; m.id = 'bell-menu';
-  m.innerHTML = '<div class="who"><b>Needs attention</b></div><div class="bell-body"><i class="sk sk-line sk-w80" style="margin:12px"></i><i class="sk sk-line sk-w60" style="margin:12px"></i></div>';
+  m.innerHTML = '<div class="who"><b>Notifications</b></div><div class="bell-body"><i class="sk sk-line sk-w80" style="margin:12px"></i><i class="sk sk-line sk-w60" style="margin:12px"></i></div>';
   document.body.appendChild(m);
   m.addEventListener('click', (e) => { e.stopPropagation(); if (e.target.closest('a')) closeBell(); });
-  let items = [];
-  try { items = await getAttention(true); } catch (e) { m.querySelector('.bell-body').innerHTML = '<p class="muted" style="padding:12px;margin:0">Could not load.</p>'; return; }
+  let items = [], recent = [];
+  try { [items, recent] = await Promise.all([getAttention(true), getAudit(true).then((r) => r.slice(0, 6)).catch(() => [])]); } catch (e) { m.querySelector('.bell-body').innerHTML = '<p class="muted" style="padding:12px;margin:0">Could not load.</p>'; return; }
   const dot = $('#bell-dot'); if (dot) { dot.hidden = !items.length; dot.textContent = items.length > 9 ? '9+' : String(items.length); }
   if (!$('#bell-menu')) return;
-  m.querySelector('.bell-body').innerHTML = items.length
-    ? items.slice(0, 6).map((it) => `<a class="bell-row" href="${esc(it.href || it.act[1])}"><span class="attn-ic ${it.tone}">${icon(it.ic, 18)}</span><span class="attn-main"><b>${esc(it.name || it.title)}</b><span>${esc(it.sub)}</span></span></a>`).join('') + `<a class="bell-all" href="#/overview">${items.length > 6 ? `See all ${items.length} on Overview` : 'Open Overview'}</a>`
-    : `<div class="empty-state" style="padding:var(--sp-6)"><span class="es-ic" style="background:var(--ok-bg);color:var(--ok)">${icon('circle-check', 22)}</span><b>All good</b><p>Nothing needs attention.</p></div>`;
+  let seen = 0; try { seen = Number(localStorage.getItem('dd-audit-seen') || 0); } catch (e) { /* ignore */ }
+  const attn = items.length
+    ? items.slice(0, 5).map((it) => `<a class="bell-row" href="${esc(it.href || it.act[1])}"><span class="attn-ic ${it.tone}">${icon(it.ic, 18)}</span><span class="attn-main"><b>${esc(it.name || it.title)}</b><span>${esc(it.sub)}</span></span></a>`).join('') + (items.length > 5 ? `<a class="bell-all" href="#/overview">See all ${items.length} on Overview</a>` : '')
+    : `<div class="bell-empty">${icon('circle-check', 18)}Nothing needs attention.</div>`;
+  const feed = recent.length
+    ? `<div class="bell-cap">Recent changes</div>${recent.map((r) => `<a class="bell-row" href="#/audit"><span class="attn-ic">${icon('scroll-text', 18)}</span><span class="attn-main"><b>${esc(humanAction(r.action))}${Number(r.id) > seen ? ' <span class="badge info">New</span>' : ''}</b><span>${esc(r.actor_email || 'system')} · ${esc(relTime(r.at))}</span></span></a>`).join('')}<a class="bell-all" href="#/audit">Open audit log</a>`
+    : '';
+  m.querySelector('.bell-body').innerHTML = `<div class="bell-cap">Needs attention</div>${attn}${feed}`;
+  if (recent.length) { try { localStorage.setItem('dd-audit-seen', String(Math.max(seen, ...recent.map((r) => Number(r.id) || 0)))); } catch (e) { /* ignore */ } }
 }
 
 function paletteActions() {

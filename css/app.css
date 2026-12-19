@@ -670,3 +670,11 @@ html[data-density=compact] td.ract,html[data-density=compact] td.chk{padding-blo
 .toolbar #dr{flex:0 1 220px;min-width:150px}
 .toolbar #dr .field{min-width:0}
 .bell-all{color:var(--primary-text)!important}
+
+/* PHASE 4: bell sections, palette indexing note */
+.bell-cap{padding:10px 10px 2px;font-size:var(--fs-cap);font-weight:650;letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted)}
+.bell-empty{display:flex;align-items:center;gap:var(--sp-2);padding:10px;color:var(--text-muted)}
+.bell-empty svg{color:var(--ok)}
+.pal-note{padding:6px var(--sp-4);font-size:var(--fs-cap);color:var(--text-muted);border-top:1px solid var(--border-faint);background:var(--bg-subtle)}
+.pal-note[hidden]{display:none}
+.attn-main b .badge{display:inline-flex;margin-left:6px;vertical-align:middle}

@@ -3,6 +3,7 @@ import { supabase } from '../supabase.js';
 import { state } from '../state.js';
 import { renderChecklist, loadSteps } from './checklist.js';
 import { mountDateRange } from '../components/controls.js';
+import { getAudit, auditForOrg, humanAction } from '../data.js';
 import { esc, toast, onHold, holdLabel, icon, copyText, confirmDialog, stateBadge, badge, emptyState, daysUntil, dayPhrase, relTime, fmtDate, fmtDateTime, fmtMoney, toInputDate, fromInputDate, quote, SOURCES } from '../ui.js';
 
 const PAY_STATUS = { paid: ['Paid', 'ok', 'circle-check'], pending: ['Pending', 'warn', 'clock'], failed: ['Failed', 'bad', 'circle-alert'], refunded: ['Refunded', 'muted', 'rotate-ccw'] };
@@ -183,10 +184,23 @@ export async function renderBusiness(root, org, tab = '') {
 
     <section class="tab-panel" id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" data-panel="activity" hidden>
       <section class="card"><h2>Activity</h2>
-        ${events.length ? `<ul class="timeline">${events.map((e) => `<li><span class="tl-ic ${e.tone}">${icon(e.ic, 16)}</span><div class="tl-main"><b>${esc(e.title)}</b><small>${esc(e.sub)}</small><small title="${esc(fmtDateTime(e.at))}">${esc(relTime(e.at))}</small></div></li>`).join('')}</ul>`
-          : emptyState({ icon: 'activity', title: 'Nothing yet', text: 'Payments and device sign-outs show up here.' })}
+        <div id="act-feed"></div>
+        <p class="hint" id="act-note" style="margin:var(--sp-4) 0 0">Payments, device sign-outs and changes made through this dashboard.</p>
       </section>
     </section>`;
+
+  // ---- activity: payments and sign-outs now, then the dashboard's audit log for this business as it loads ----
+  const paintFeed = (list) => {
+    const feed = root.querySelector('#act-feed'); if (!feed) return;
+    feed.innerHTML = list.length ? `<ul class="timeline">${list.map((e) => `<li><span class="tl-ic ${e.tone}">${icon(e.ic, 16)}</span><div class="tl-main"><b>${esc(e.title)}</b><small>${esc(e.sub)}</small><small title="${esc(fmtDateTime(e.at))}">${esc(relTime(e.at))}</small></div></li>`).join('')}</ul>`
+      : emptyState({ icon: 'activity', title: 'Nothing yet', text: 'Payments, device sign-outs and changes show up here.' });
+  };
+  paintFeed(events);
+  getAudit().then((rows) => {
+    const mine = auditForOrg(rows, org).map((r) => ({ at: r.at, tone: 'muted', ic: 'scroll-text', title: humanAction(r.action), sub: `By ${r.actor_email || 'the system'}${r.table_name ? ` · ${r.table_name}` : ''}` }));
+    if (mine.length) paintFeed([...events, ...mine].sort((a, b) => new Date(b.at) - new Date(a.at)));
+    const note = root.querySelector('#act-note'); if (note) note.textContent = `Payments, device sign-outs and changes made through this dashboard (matched from the latest ${rows.length} log entries).`;
+  }).catch(() => { /* the audit log is optional here */ });
 
   // ---- tabs (the address changes without reloading, so a tab can be linked to) ----
   const tabBtns = [...root.querySelectorAll('.tab')];

@@ -27,3 +27,38 @@ export function getAttention(force = false) {
   }
   return att.p;
 }
+
+// ---- audit log (what was changed through this dashboard), newest first ----
+let aud = { at: 0, p: null };
+export function getAudit(force = false) {
+  if (force || !aud.p || Date.now() - aud.at > 60000) {
+    aud = { at: Date.now(), p: Promise.resolve(supabase.from('platform_audit_log').select('*').order('id', { ascending: false }).limit(500)).then((r) => { if (r.error) throw new Error(r.error.message); return r.data || []; }) };
+    aud.p.catch(() => { aud = { at: 0, p: null }; });
+  }
+  return aud.p;
+}
+// does this audit row belong to this business? The log has no organisation column we can rely on, so look at row_id and inside detail.
+export const auditForOrg = (rows, org) => rows.filter((r) => r.row_id === org || String(r.row_id) === org || (r.detail && JSON.stringify(r.detail).includes(org)));
+export const humanAction = (a) => { const t = String(a || '').replace(/[_.]+/g, ' ').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
+
+// ---- receipt and device-name index: built once per session, in the background, from each business's detail ----
+let idx = { started: false, done: 0, total: 0, items: [] };
+export const detailIndex = () => idx;
+export async function startDetailIndex(list, onProgress = () => {}) {
+  if (idx.started) return;
+  const targets = list.filter((b) => b.subscription || b.seats_active > 0).slice(0, 200);
+  idx = { started: true, done: 0, total: targets.length, items: [] };
+  const queue = [...targets];
+  const worker = async () => {
+    while (queue.length) {
+      const b = queue.shift();
+      try {
+        const { data } = await supabase.rpc('dev_business_detail', { p_org: b.organization_id });
+        (data?.payments || []).forEach((p) => { if (p.reference) idx.items.push({ kind: 'receipt', org: b.organization_id, name: b.name, text: String(p.reference), amount: p.amount, currency: p.currency, at: p.paid_at || p.created_at, status: p.status }); });
+        (data?.seats || []).forEach((x) => { if (x.device_name) idx.items.push({ kind: 'device', org: b.organization_id, name: b.name, text: String(x.device_name), out: !!x.revoked_at }); });
+      } catch (e) { /* skip this business */ }
+      idx.done++; onProgress(idx);
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+}

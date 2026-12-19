@@ -1,8 +1,7 @@
 // Command palette (Ctrl/Cmd+K or /), keyboard shortcuts and the "?" help overlay.
 // Type part of a business name to jump to it, or a verb ("grant", "pay") to open that action for a business.
-import { esc, icon } from './ui.js';
-import { getBusinesses } from './data.js';
-import { stateBadge } from './ui.js';
+import { esc, icon, stateBadge, fmtMoney } from './ui.js';
+import { getBusinesses, startDetailIndex, detailIndex } from './data.js';
 
 let cfg = { nav: [], actions: [] };
 let pal = null;       // the open palette, if any
@@ -65,6 +64,13 @@ function bizItems(list) {
   });
   return out;
 }
+// receipts and device names, found by looking inside each business once the person starts typing
+function indexItems() {
+  return detailIndex().items.map((x) => (x.kind === 'receipt'
+    ? { group: 'Receipts', label: x.text, sub: `${x.name || ''}${x.amount != null ? ` · ${fmtMoney(x.amount, x.currency)}` : ''}${x.status ? ` · ${x.status}` : ''}`, icon: 'receipt', kw: `${x.name} receipt payment reference`, run: () => { window.location.hash = `#/business/${enc(x.org)}/payments`; } }
+    : { group: 'Devices', label: x.text, sub: `${x.name || ''}${x.out ? ' · signed out' : ''}`, icon: 'smartphone', kw: `${x.name} device pos phone`, run: () => { window.location.hash = `#/business/${enc(x.org)}/devices`; } }));
+}
+const ORDER = { Actions: 0, Pages: 1, Businesses: 2, 'Business actions': 3, Receipts: 4, Devices: 5 };
 const filter = (items, q) => {
   const toks = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!toks.length) return items.filter((i) => i.group === 'Actions' || i.group === 'Pages');
@@ -72,7 +78,7 @@ const filter = (items, q) => {
     const hay = `${i.label} ${i.kw}`.toLowerCase();
     if (!toks.every((t) => hay.includes(t))) return null;
     const l = i.label.toLowerCase();
-    return { i, s: (l.startsWith(toks[0]) ? 0 : l.includes(toks[0]) ? 1 : 2) + (i.group === 'Business actions' ? 0.5 : 0) };
+    return { i, s: (ORDER[i.group] ?? 9) * 10 + (l.startsWith(toks[0]) ? 0 : l.includes(toks[0]) ? 1 : 2) };
   }).filter(Boolean).sort((a, b) => a.s - b.s).map((x) => x.i);
 };
 
@@ -83,14 +89,18 @@ export function openPalette(prefill = '') {
   const el = document.createElement('div');
   el.className = 'palette-bd';
   el.innerHTML = `<div class="palette" role="dialog" aria-modal="true" aria-label="Search and commands">
-    <div class="pal-in">${icon('search', 20)}<input type="text" id="pal-q" placeholder="Search businesses, pages and actions" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="pal-list" /></div>
+    <div class="pal-in">${icon('search', 20)}<input type="text" id="pal-q" placeholder="Search businesses, receipts, devices, pages" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="pal-list" /></div>
     <div class="pal-list" id="pal-list" role="listbox"></div>
+    <div class="pal-note" id="pal-note" hidden></div>
     <div class="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>Esc</kbd> close</span></div></div>`;
   document.body.appendChild(el);
   const input = el.querySelector('#pal-q'), listEl = el.querySelector('#pal-list');
-  let items = baseItems(), shown = [], active = 0, loaded = false;
+  let items = baseItems(), shown = [], active = 0, loaded = false, bizList = [];
   const render = () => {
-    shown = filter(items, input.value).slice(0, 40);
+    const note = el.querySelector('#pal-note'), ix = detailIndex();
+    note.hidden = !(ix.started && ix.done < ix.total);
+    note.textContent = `Searching receipts and devices... ${ix.done} of ${ix.total} businesses`;
+    shown = filter([...items, ...(input.value.trim().length >= 3 ? indexItems() : [])], input.value).slice(0, 40);
     if (active >= shown.length) active = Math.max(0, shown.length - 1);
     let last = '';
     listEl.innerHTML = shown.length ? shown.map((it, i) => {
@@ -111,10 +121,14 @@ export function openPalette(prefill = '') {
   document.addEventListener('keydown', onKey, true);
   pal = { el, onKey };
   input.value = prefill;
-  input.oninput = () => { active = 0; render(); };
+  input.oninput = () => {
+    active = 0;
+    if (input.value.trim().length >= 3 && loaded && !detailIndex().started) startDetailIndex(bizList, () => { if (pal) render(); });
+    render();
+  };
   listEl.onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) run(Number(b.dataset.i)); };
   listEl.onmousemove = (e) => { const b = e.target.closest('[data-i]'); if (b && Number(b.dataset.i) !== active) { active = Number(b.dataset.i); listEl.querySelectorAll('.pal-item').forEach((x) => x.setAttribute('aria-selected', String(x === b))); } };
   el.onmousedown = (e) => { if (e.target === el) closePalette(); };
   render(); input.focus();
-  getBusinesses().then((list) => { if (!pal) return; items = [...baseItems(), ...bizItems(list)]; loaded = true; render(); }).catch(() => { loaded = true; render(); });
+  getBusinesses().then((list) => { if (!pal) return; items = [...baseItems(), ...bizItems(list)]; bizList = list; loaded = true; if (input.value.trim().length >= 3 && !detailIndex().started) startDetailIndex(bizList, () => { if (pal) render(); }); render(); }).catch(() => { loaded = true; render(); });
 }
