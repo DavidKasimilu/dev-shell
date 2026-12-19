@@ -151,7 +151,7 @@ async function route() {
   view.classList.remove('enter');
   view.innerHTML = skeleton();
   try {
-    if (isBiz) await renderBusiness(view, decodeURIComponent(hash.slice('#/business/'.length)));
+    if (isBiz) { const [org, tab] = hash.slice('#/business/'.length).split('/'); await renderBusiness(view, decodeURIComponent(org), tab || ''); }
     else await entry[2](view, decodeURIComponent(hash.split('/')[2] || ''));
   } catch (e) {
     console.error(e);

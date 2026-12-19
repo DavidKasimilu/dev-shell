@@ -106,3 +106,49 @@ export function onHold(btn, fn, { ms = 900 } = {}) {
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 export const copyText = async (text) => { try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch (e) { toast('Could not copy.', 'bad'); } };
+
+// ---- Phase 2 helpers: dates, trends, sparklines, count-up ----
+export const daysUntil = (d) => (d ? Math.ceil((new Date(d).getTime() - Date.now()) / 86400e3) : null);
+export function relTime(d) {
+  if (!d) return '-';
+  const s = (Date.now() - new Date(d).getTime()) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  if (s < 30 * 86400) return `${Math.floor(s / 86400)}d ago`;
+  return fmtDate(d);
+}
+// "In 3 days", "Today", "2 days ago"
+export function dayPhrase(n) {
+  if (n == null) return '';
+  if (n === 0) return 'today';
+  return n > 0 ? `in ${n} day${n === 1 ? '' : 's'}` : `${-n} day${n === -1 ? '' : 's'} ago`;
+}
+export function sparkline(values, { w = 72, h = 28 } = {}) {
+  if (!values || values.length < 2) return '';
+  const max = Math.max(...values), min = Math.min(...values), span = max - min || 1, pad = 3;
+  const pts = values.map((v, i) => [pad + ((w - 2 * pad) * i) / (values.length - 1), h - pad - (h - 2 * pad) * ((v - min) / span)]);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('');
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path class="area" d="${line}L${pts[pts.length - 1][0].toFixed(1)} ${h}L${pts[0][0].toFixed(1)} ${h}Z"/><path d="${line}"/></svg>`;
+}
+export function trend(current, previous, label = 'vs last month') {
+  if (!(previous > 0)) return `<small class="trend">${esc(label)}</small>`;
+  const pct = Math.round(((current - previous) / previous) * 100);
+  const cls = pct > 0 ? 'up' : pct < 0 ? 'down' : '';
+  return `<small class="trend ${cls}">${pct > 0 ? icon('trending-up', 14) : pct < 0 ? icon('trending-down', 14) : ''}${pct > 0 ? '+' : ''}${pct}% ${esc(label)}</small>`;
+}
+// Numbers with data-count="123" (and optional data-cur="KES") count up once per session, the first time they appear.
+const counted = new Set();
+export function countUp(root = document) {
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  root.querySelectorAll('[data-count]').forEach((el) => {
+    const key = el.dataset.key || el.id || el.closest('[data-kpi]')?.dataset.kpi;
+    const target = Number(el.dataset.count);
+    if (!key || counted.has(key) || reduce || !Number.isFinite(target) || target === 0) return;
+    counted.add(key);
+    const fmt = (v) => (el.dataset.cur ? fmtMoney(v, el.dataset.cur) : Math.round(v).toLocaleString('en-US'));
+    const t0 = performance.now(), dur = 700;
+    const tick = (t) => { const k = Math.min(1, (t - t0) / dur); el.textContent = fmt(target * (1 - (1 - k) ** 3)); if (k < 1 && el.isConnected) requestAnimationFrame(tick); else el.textContent = fmt(target); };
+    requestAnimationFrame(tick);
+  });
+}

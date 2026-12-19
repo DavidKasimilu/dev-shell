@@ -1,24 +1,25 @@
-// Onboard a new client in four steps: pick the business, set the plan, take the first payment, go live.
+// Onboard a new client in a workspace: a stepper on the left, only the current step in the middle (Back and Next pinned
+// at the bottom), and a live summary on the right. Steps: Business, Plan, Devices, Payment, Go live.
 import { supabase } from '../supabase.js';
 import { state } from '../state.js';
 import { CONFIG } from '../config.js';
-import { esc, toast, onHold, holdLabel, icon, copyText, fmtMoney, fmtDate, toInputDate, fromInputDate, quote, SOURCES } from '../ui.js';
+import { esc, toast, onHold, holdLabel, icon, copyText, fmtMoney, fmtDate, toInputDate, fromInputDate, quote, emptyState, SOURCES } from '../ui.js';
 import { renderChecklist, loadSteps } from './checklist.js';
 
-const STEPS = ['Business', 'Plan', 'Payment', 'Go live'];
-const wiz = { org: null, step: 0, plan: null };
+const STEPS = [['Business', 'store'], ['Plan', 'tag'], ['Devices', 'smartphone'], ['Payment', 'banknote'], ['Go live', 'shield-check']];
+const wiz = { org: null, step: 0, max: 0, pick: null, plan: null, quoteTotal: null };
 const START = {
   trial: ['Free trial', 'Pays later by Paystack'],
   cash: ['Paid directly', 'Cash, bank or M-PESA'],
   complimentary: ['Complimentary', 'Free until a date'],
 };
-
-const stepBar = (n) => `<div class="steps">${STEPS.map((s, i) => `<span class="${i === n ? 'on' : i < n ? 'done' : ''}">${i + 1}. ${s}</span>`).join('')}</div>`;
+const reset = () => Object.assign(wiz, { org: null, step: 0, max: 0, pick: null, plan: null, quoteTotal: null });
 const copyRow = (label, url) => `<label>${esc(label)}<div class="copy-row"><code>${esc(url)}</code><button type="button" class="btn small" data-copy="${esc(url)}" aria-label="Copy">${icon('copy', 16)}</button></div></label>`;
+const bindCopy = (root) => root.querySelectorAll('[data-copy]').forEach((b) => { b.onclick = () => copyText(b.dataset.copy); });
 
 export async function renderOnboard(root, orgFromHash = '') {
-  if (!orgFromHash) { wiz.org = null; wiz.step = 0; wiz.plan = null; }
-  else if (wiz.org !== orgFromHash) { wiz.org = orgFromHash; wiz.step = 1; wiz.plan = null; }
+  if (!orgFromHash) reset();
+  else if (wiz.org !== orgFromHash) { Object.assign(wiz, { org: orgFromHash, step: 1, max: 1, pick: null, plan: null, quoteTotal: null }); }
   if (!wiz.org) return pickBusiness(root);
 
   const [det, pr, pp, st] = await Promise.all([
@@ -30,138 +31,217 @@ export async function renderOnboard(root, orgFromHash = '') {
   if (det.error) throw new Error(det.error.message);
   const d = det.data;
   const ctx = { d, price: pr.data, periods: pp.data || [], settings: Object.fromEntries((st.data || []).map((s) => [s.key, s.value])) };
-  if (d.subscription && wiz.step < 3 && !wiz.plan) wiz.step = 3;      // already has a plan: go straight to the checklist
-  if (wiz.step === 1) return planStep(root, ctx);
-  if (wiz.step === 2) return paymentStep(root, ctx);
-  return goLive(root, ctx);
+  const sub = d.subscription;
+  if (sub && !wiz.plan) {                      // already has a plan: start from what it has and go straight to the checklist
+    const type = sub.source === 'complimentary' ? 'complimentary' : sub.source === 'cash' ? 'cash' : 'trial';
+    wiz.plan = { type, devices: sub.devices_allowed, months: sub.period_months || 1, discount: sub.discount_percent || 0, own: sub.price_per_device_month ?? '',
+      trialDays: Number(ctx.settings.default_trial_days ?? 14), until: toInputDate(sub.current_period_end) };
+    if (wiz.step < 4) wiz.step = 4;
+    wiz.max = 4;
+  }
+  if (!wiz.plan) wiz.plan = { type: 'trial', devices: 1, months: ctx.periods[0]?.months || 1, discount: 0, own: '', trialDays: Number(ctx.settings.default_trial_days ?? 14), until: toInputDate(new Date(Date.now() + 90 * 86400e3)) };
+  ctx.name = d.shops[0]?.name || 'Business';
+  ctx.cur = ctx.price?.currency || CONFIG.DEFAULT_CURRENCY;
+  const go = (n) => { wiz.step = n; wiz.max = Math.max(wiz.max, n); renderOnboard(root, wiz.org); };
+  const STEP_FNS = [null, planStep, devicesStep, paymentStep, goLive];
+  return STEP_FNS[wiz.step](root, ctx, go);
 }
 
+// ---- shared frame ----
+function summaryRows(ctx, draft = {}) {
+  const p = { ...(wiz.plan || {}), ...draft };
+  const months = Number(p.months || 1);
+  const q = ctx && p.type !== 'complimentary' ? quote({ pricePerDevice: p.own !== '' && p.own != null ? Number(p.own) : ctx.price?.price_per_device_month, devices: Number(p.devices), months,
+    periodDiscount: ctx.periods.find((x) => x.months === months)?.discount_percent || 0, clientDiscount: Number(p.discount || 0) }) : null;
+  wiz.quoteTotal = q ? Number(q.total.toFixed(2)) : null;
+  const ends = p.type === 'trial' ? `Trial, ${p.trialDays} days` : p.type === 'complimentary' ? (p.until ? fmtDate(fromInputDate(p.until)) : '-') : 'After payment';
+  return [
+    ['Business', ctx.name], ['Start', START[p.type]?.[0] || '-'], ['Devices', String(p.devices || '-')],
+    ['Period', `${months} month${months === 1 ? '' : 's'}`],
+    ['Price', p.type === 'complimentary' ? 'Free' : q ? fmtMoney(q.total, ctx.cur) : 'Set the price'], ['Ends', ends],
+  ];
+}
+const kvs = (rows) => rows.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('');
+
+function frame(root, { n, ctx, title, sub, body, foot, canGo }) {
+  const rows = ctx ? summaryRows(ctx) : [];
+  root.innerHTML = `
+    <div class="wizard">
+      <nav class="stepper" aria-label="Onboarding steps"><ol>${STEPS.map(([t, ic], i) => {
+        const cls = i === n ? 'current' : i < n ? 'done' : 'blocked';
+        const reach = i === 0 ? !!ctx : i <= wiz.max && i < n;
+        const note = i === n ? 'Current' : i < n ? (i === 3 && wiz.plan?.type !== 'cash' ? 'Not needed' : 'Done') : 'Finish the step before';
+        return `<li class="${cls}"><button type="button" class="step" data-go="${i}" ${reach ? '' : 'disabled'} ${i === n ? 'aria-current="step"' : ''}>
+          <span class="st-dot">${i < n ? icon('check', 14) : i + 1}</span><span class="st-text"><b>${esc(t)}</b><small>${esc(note)}</small></span></button></li>`; }).join('')}</ol></nav>
+      <section class="card wiz-pane" aria-labelledby="wiz-title">
+        <div class="wiz-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${n + 1}"><i style="width:${((n + 1) / STEPS.length) * 100}%"></i></div>
+        <div class="wiz-head"><h2 id="wiz-title">${esc(title)}</h2>${sub ? `<p class="muted">${esc(sub)}</p>` : ''}</div>
+        <div class="wiz-body">${body}</div>
+        <div class="wiz-foot">${foot}</div>
+      </section>
+      <details class="card wiz-summary"><summary><span>Summary</span><span class="sum-line" id="sum-line">${esc(rows.length ? `${rows[0][1]} · ${rows[4][1]}` : 'Pick a business')}</span></summary>
+        <div class="kvs" id="sum-rows">${rows.length ? kvs(rows) : '<p class="muted" style="margin:0 0 12px">Details appear here as you go.</p>'}</div></details>
+    </div>`;
+  const det = root.querySelector('.wiz-summary');
+  det.open = window.matchMedia('(min-width: 1101px)').matches;
+  root.querySelectorAll('.step[data-go]').forEach((b) => {
+    b.onclick = () => { const i = Number(b.dataset.go); if (i === 0) window.location.hash = '#/onboard'; else canGo(i); };
+  });
+  bindCopy(root);
+}
+// refresh the summary card while a form is being filled in
+function paintSummary(root, ctx, draft) {
+  const rows = summaryRows(ctx, draft);
+  root.querySelector('#sum-rows').innerHTML = kvs(rows);
+  root.querySelector('#sum-line').textContent = `${rows[0][1]} · ${rows[4][1]}`;
+}
+
+// ---- step 1: business ----
 async function pickBusiness(root) {
   const { data, error } = await supabase.rpc('dev_list_businesses');
   if (error) throw new Error(error.message);
   const waiting = (data || []).filter((b) => !b.subscription);
-  root.innerHTML = `${stepBar(0)}
-    <div class="grid two">
-      <section class="card"><h2>Send the sign-up link</h2>
-        ${copyRow('Back Office', CONFIG.BACK_OFFICE_URL)}</section>
-      <section class="card"><h2>Registered, waiting</h2>
-        ${waiting.length ? `<div class="pick">${waiting.map((b) => `<button type="button" data-org="${esc(b.organization_id)}"><b>${esc(b.name || 'Unnamed')}</b><small>${esc(b.owner_email || b.owner_name || '')}</small></button>`).join('')}</div>`
-          : '<div class="empty">None waiting.</div>'}
-      </section></div>`;
-  bindCopy(root);
-  root.querySelectorAll('[data-org]').forEach((b) => { b.onclick = () => { window.location.hash = `#/onboard/${encodeURIComponent(b.dataset.org)}`; }; });
+  frame(root, { n: 0, ctx: null, title: 'Pick the business', sub: 'Businesses that have registered and are waiting for a plan.',
+    body: `${waiting.length ? `<div class="pick" id="biz-pick">${waiting.map((b) => `<button type="button" data-org="${esc(b.organization_id)}"><b>${esc(b.name || 'Unnamed')}</b><small>${esc(b.owner_email || b.owner_name || '')}</small></button>`).join('')}</div>`
+        : emptyState({ icon: 'inbox', title: 'Nobody is waiting', text: 'Send the sign-up link. They show up here once they register.' })}
+      <div style="margin-top:var(--sp-4)">${copyRow('Sign-up link (Back Office)', CONFIG.BACK_OFFICE_URL)}</div>`,
+    foot: '<span class="spacer"></span><button type="button" class="btn primary" id="next" disabled>Next' + icon('arrow-right', 16) + '</button>',
+    canGo: () => {} });
+  const next = root.querySelector('#next');
+  root.querySelectorAll('[data-org]').forEach((b) => {
+    b.onclick = () => { wiz.pick = b.dataset.org; root.querySelectorAll('[data-org]').forEach((x) => x.classList.toggle('on', x === b)); next.disabled = false; };
+  });
+  next.onclick = () => { if (wiz.pick) window.location.hash = `#/onboard/${encodeURIComponent(wiz.pick)}`; };
 }
 
-function planStep(root, { d, price, periods, settings }) {
+// ---- step 2: plan (how the client starts) ----
+function planStep(root, ctx, go) {
   const ro = !state.canWrite();
-  const name = d.shops[0]?.name || 'Business';
-  const cur = price?.currency || CONFIG.DEFAULT_CURRENCY;
-  const trialDays = Number(settings.default_trial_days ?? 14);
-  const p0 = wiz.plan || { type: 'trial', devices: 1, months: periods[0]?.months || 1, discount: 0, own: '', trialDays, until: toInputDate(new Date(Date.now() + 90 * 86400e3)) };
-  root.innerHTML = `${stepBar(1)}
-    <a class="back" href="#/onboard">${icon('arrow-left', 18)}Back</a>
-    ${ro ? `<div class="notice warn status-line">${icon('eye', 18)}<span>Read only</span></div>` : ''}
-    <section class="card"><h2>${esc(name)}</h2>
-      <div class="pick" id="types">${Object.entries(START).map(([k, [t, h]]) => `<button type="button" data-type="${k}"><b>${esc(t)}</b><small>${esc(h)}</small></button>`).join('')}</div>
-      <div class="row gap">
-        <label class="grow">POS devices<input type="number" id="w-dev" min="1" max="500" value="${p0.devices}" /></label>
-        <label class="grow">Billing period<select id="w-mon">${(periods.length ? periods : [{ months: 1, discount_percent: 0 }]).map((p) => `<option value="${p.months}">${p.months} month${p.months === 1 ? '' : 's'}${p.discount_percent ? ` (${p.discount_percent}% off)` : ''}</option>`).join('')}</select></label>
-        <label class="grow">Client discount %<input type="number" id="w-disc" min="0" max="100" step="0.5" value="${p0.discount}" /></label>
-        <label class="grow">Own price<input type="number" id="w-own" min="0" step="0.01" value="${esc(p0.own)}" placeholder="List price" /></label>
-      </div>
-      <div class="row gap">
-        <label class="grow" id="l-trial">Trial days<input type="number" id="w-trial" min="1" max="365" value="${p0.trialDays}" /></label>
-        <label class="grow" id="l-until">Free until<input type="date" id="w-until" value="${esc(p0.until)}" /></label>
-      </div>
-      <div class="calc" id="w-quote"></div>
-      <button class="btn" id="w-save" ${ro ? 'disabled' : ''}>${holdLabel('save', 'Hold to save')}</button>
-    </section>`;
-  let type = p0.type;
+  const p = wiz.plan;
+  frame(root, { n: 1, ctx, title: 'How does the client start?', sub: ctx.name,
+    body: `${ro ? `<div class="notice warn status-line">${icon('eye', 18)}<span>Read only</span></div>` : ''}
+      <div class="pick" id="types">${Object.entries(START).map(([k, [t, h]]) => `<button type="button" data-type="${k}" class="${p.type === k ? 'on' : ''}"><b>${esc(t)}</b><small>${esc(h)}</small></button>`).join('')}</div>
+      <label id="l-trial">Trial days<input type="number" id="w-trial" min="1" max="365" value="${p.trialDays}" /></label>
+      <label id="l-until">Free until<input type="date" id="w-until" value="${esc(p.until)}" /></label>
+      <p class="hint" id="t-hint"></p>`,
+    foot: `<a class="btn" href="#/onboard">${icon('arrow-left', 16)}Back</a><span class="spacer"></span><button type="button" class="btn primary" id="next">Next${icon('arrow-right', 16)}</button>`,
+    canGo: go });
   const $ = (s) => root.querySelector(s);
-  $('#w-mon').value = String(p0.months);
   const paint = () => {
-    root.querySelectorAll('[data-type]').forEach((b) => b.classList.toggle('on', b.dataset.type === type));
-    $('#l-trial').style.display = type === 'trial' ? '' : 'none';
-    $('#l-until').style.display = type === 'complimentary' ? '' : 'none';
-    const months = Number($('#w-mon').value);
-    const own = $('#w-own').value;
-    const q = quote({ pricePerDevice: own !== '' ? Number(own) : price?.price_per_device_month, devices: Number($('#w-dev').value), months,
-      periodDiscount: periods.find((p) => p.months === months)?.discount_percent || 0, clientDiscount: Number($('#w-disc').value) });
-    wiz.quoteTotal = q ? Number(q.total.toFixed(2)) : null;
-    $('#w-quote').innerHTML = type === 'complimentary' ? 'No payment.'
-      : q ? `${months} month${months === 1 ? '' : 's'}: <b>${fmtMoney(q.total, cur)}</b>` : `<span class="muted">Set the ${esc(state.mode)} price first.</span>`;
+    root.querySelectorAll('[data-type]').forEach((b) => b.classList.toggle('on', b.dataset.type === p.type));
+    $('#l-trial').style.display = p.type === 'trial' ? '' : 'none';
+    $('#l-until').style.display = p.type === 'complimentary' ? '' : 'none';
+    $('#t-hint').textContent = p.type === 'cash' ? 'The plan starts now and becomes active when you record the payment.' : p.type === 'trial' ? 'They can pay by Paystack any time during the trial.' : 'No payment is taken.';
+    paintSummary(root, ctx, p);
   };
-  root.querySelectorAll('[data-type]').forEach((b) => { b.onclick = () => { type = b.dataset.type; paint(); }; });
-  root.querySelector('section').addEventListener('input', paint);
+  root.querySelectorAll('[data-type]').forEach((b) => { b.onclick = () => { p.type = b.dataset.type; paint(); }; });
+  $('#w-trial').oninput = (e) => { p.trialDays = Number(e.target.value); paint(); };
+  ['input', 'change'].forEach((ev) => $('#w-until').addEventListener(ev, (e) => { p.until = e.target.value; paint(); }));
+  $('#next').onclick = () => {
+    if (p.type === 'trial' && !(p.trialDays >= 1)) return toast('Enter the number of trial days.', 'bad');
+    if (p.type === 'complimentary' && !p.until) return toast('Choose the date they are free until.', 'bad');
+    go(2);
+  };
+  paint();
+}
+
+// ---- step 3: devices and price (saving the plan happens here) ----
+function devicesStep(root, ctx, go) {
+  const ro = !state.canWrite();
+  const { periods, price } = ctx;
+  const p = wiz.plan;
+  frame(root, { n: 2, ctx, title: 'Devices and price', sub: ctx.name,
+    body: `${ro ? `<div class="notice warn status-line">${icon('eye', 18)}<span>Read only</span></div>` : ''}
+      <div class="row gap">
+        <label class="grow">POS devices<input type="number" id="w-dev" min="1" max="500" value="${p.devices}" /></label>
+        <label class="grow">Billing period<select id="w-mon">${(periods.length ? periods : [{ months: 1, discount_percent: 0 }]).map((x) => `<option value="${x.months}">${x.months} month${x.months === 1 ? '' : 's'}${x.discount_percent ? ` (${x.discount_percent}% off)` : ''}</option>`).join('')}</select></label>
+      </div>
+      <div class="row gap">
+        <label class="grow">Client discount %<input type="number" id="w-disc" min="0" max="100" step="0.5" value="${p.discount}" /></label>
+        <label class="grow">Own price per device<input type="number" id="w-own" min="0" step="0.01" value="${esc(p.own)}" placeholder="List price" /></label>
+      </div>
+      <div class="calc" id="w-quote"></div>`,
+    foot: `<button type="button" class="btn" id="back">${icon('arrow-left', 16)}Back</button><span class="spacer"></span><button type="button" class="btn primary" id="w-save" ${ro ? 'disabled' : ''}>${holdLabel('save', 'Hold to save and continue')}</button>`,
+    canGo: go });
+  const $ = (s) => root.querySelector(s);
+  $('#w-mon').value = String(p.months);
+  $('#back').onclick = () => go(1);
+  const read = () => ({ devices: Number($('#w-dev').value), months: Number($('#w-mon').value), discount: Number($('#w-disc').value || 0), own: $('#w-own').value });
+  const paint = () => {
+    Object.assign(p, read());
+    paintSummary(root, ctx, p);
+    $('#w-quote').innerHTML = p.type === 'complimentary' ? 'No payment.'
+      : wiz.quoteTotal != null ? `${p.months} month${p.months === 1 ? '' : 's'}: <b>${fmtMoney(wiz.quoteTotal, ctx.cur)}</b>` : `<span class="muted">Set the ${esc(state.mode)} price first.</span>`;
+  };
+  root.querySelector('.wiz-body').addEventListener('input', paint);
+  root.querySelector('.wiz-body').addEventListener('change', paint);
   paint();
   onHold($('#w-save'), async () => {
-    const devices = Number($('#w-dev').value), months = Number($('#w-mon').value);
+    const { devices, months, discount, own } = read();
     if (!(devices >= 1)) throw new Error('Devices must be at least 1.');
-    const own = $('#w-own').value;
-    const base = { mode: state.mode, devices_allowed: devices, period_months: months, discount_percent: Number($('#w-disc').value || 0), price_per_device_month: own === '' ? null : Number(own) };
+    const base = { mode: state.mode, devices_allowed: devices, period_months: months, discount_percent: discount, price_per_device_month: own === '' ? null : Number(own) };
     let payload;
-    if (type === 'trial') {
-      const days = Number($('#w-trial').value);
-      if (!(days >= 1)) throw new Error('Enter the number of trial days.');
-      payload = { ...base, status: 'trial', source: 'paystack', trial_ends_at: new Date(Date.now() + days * 86400e3).toISOString() };
-    } else if (type === 'cash') {
+    if (p.type === 'trial') {
+      if (!(p.trialDays >= 1)) throw new Error('Enter the number of trial days.');
+      payload = { ...base, status: 'trial', source: 'paystack', trial_ends_at: new Date(Date.now() + p.trialDays * 86400e3).toISOString() };
+    } else if (p.type === 'cash') {
       payload = { ...base, status: 'trial', source: 'cash', trial_ends_at: new Date(Date.now() + 86400e3).toISOString() };   // becomes active when the payment is recorded
     } else {
-      if (!$('#w-until').value) throw new Error('Choose the date they are free until.');
-      payload = { ...base, status: 'active', source: 'complimentary', current_period_start: new Date().toISOString(), current_period_end: fromInputDate($('#w-until').value) };
+      if (!p.until) throw new Error('Choose the date they are free until.');
+      payload = { ...base, status: 'active', source: 'complimentary', current_period_start: new Date().toISOString(), current_period_end: fromInputDate(p.until) };
     }
     const { error } = await supabase.rpc('dev_save_subscription', { p_org: wiz.org, p: payload });
     if (error) throw new Error(error.message);
-    wiz.plan = { type, devices, months, discount: base.discount_percent, own, trialDays: Number($('#w-trial').value), until: $('#w-until').value };
-    wiz.step = type === 'cash' ? 2 : 3;
+    Object.assign(p, { devices, months, discount, own });
     toast('Plan saved.');
-    renderOnboard(root, wiz.org);
+    go(p.type === 'cash' ? 3 : 4);
   });
 }
 
-function paymentStep(root, { d, price }) {
+// ---- step 4: first payment (only for clients paying directly) ----
+function paymentStep(root, ctx, go) {
+  const { d, cur } = ctx;
   const sub = d.subscription;
-  const cur = price?.currency || CONFIG.DEFAULT_CURRENCY;
-  root.innerHTML = `${stepBar(2)}
-    <section class="card"><h2>First payment</h2>
-      <div class="row gap">
+  const needed = wiz.plan?.type === 'cash';
+  summaryRows(ctx);                      // works out the quote so the amount can be pre-filled
+  frame(root, { n: 3, ctx, title: 'First payment', sub: needed ? 'Record what the client paid. Their plan becomes active.' : 'Nothing to record for this start type.',
+    body: needed ? `<div class="row gap">
         <label class="grow">Amount received (${esc(cur)})<input type="number" id="p-amt" min="0" step="0.01" value="${wiz.quoteTotal ?? ''}" /></label>
-        <label class="grow">Months<input type="number" id="p-mon" min="1" max="60" value="${sub?.period_months || 1}" /></label>
+        <label class="grow">Months<input type="number" id="p-mon" min="1" max="60" value="${sub?.period_months || wiz.plan.months || 1}" /></label>
       </div>
       <label>Receipt number<input type="text" id="p-ref" placeholder="Receipt or M-PESA code" /></label>
-      <label>Note<input type="text" id="p-note" /></label>
-      <div class="row gap"><button class="btn" id="p-save">${holdLabel('banknote', 'Hold to record')}</button><button class="btn" id="p-skip">Skip</button></div>
-    </section>`;
-  root.querySelector('#p-skip').onclick = () => { wiz.step = 3; renderOnboard(root, wiz.org); };
+      <label>Note<input type="text" id="p-note" /></label>`
+      : emptyState({ icon: 'circle-check', tone: 'ok', title: 'No payment needed', text: 'Trials pay by Paystack later and complimentary plans are free.' }),
+    foot: `<button type="button" class="btn" id="back">${icon('arrow-left', 16)}Back</button><span class="spacer"></span>
+      ${needed ? `<button type="button" class="btn ghost" id="p-skip">Skip for now</button><button type="button" class="btn primary" id="p-save">${holdLabel('banknote', 'Hold to record')}</button>`
+        : `<button type="button" class="btn primary" id="next">Next${icon('arrow-right', 16)}</button>`}`,
+    canGo: go });
+  root.querySelector('#back').onclick = () => go(2);
+  if (!needed) { root.querySelector('#next').onclick = () => go(4); return; }
+  root.querySelector('#p-skip').onclick = () => go(4);
   onHold(root.querySelector('#p-save'), async () => {
     const { data, error } = await supabase.rpc('dev_record_payment', { p_org: wiz.org, p: {
       amount: root.querySelector('#p-amt').value, period_months: root.querySelector('#p-mon').value,
       reference: root.querySelector('#p-ref').value, note: root.querySelector('#p-note').value, currency: cur } });
     if (error) throw new Error(error.message);
     toast(`Payment recorded. Paid until ${fmtDate(data.period_to)}.`);
-    wiz.step = 3; renderOnboard(root, wiz.org);
+    go(4);
   });
 }
 
-async function goLive(root, { d }) {
+// ---- step 5: go live ----
+async function goLive(root, ctx, go) {
+  const { d } = ctx;
   const steps = await loadSteps(wiz.org);
-  const name = d.shops[0]?.name || 'Business';
-  root.innerHTML = `${stepBar(3)}
-    <div class="row between"><h2>${esc(name)}</h2><a class="btn" href="#/business/${encodeURIComponent(wiz.org)}">Open${icon('chevron-right', 16)}</a></div>
-    <div class="grid two">
-      <section class="card" id="cl"></section>
-      <section class="card"><h2>Install</h2>
-        <ol><li>Set up the shop and staff in the Back Office.</li><li>Open the POS on each phone, sign in with the admin email and password.</li><li>Add it to the home screen.</li></ol>
-        ${copyRow('Back Office', CONFIG.BACK_OFFICE_URL)}
-        ${copyRow('POS app', CONFIG.POS_URL)}
-      </section></div>
-    <a class="back" href="#/onboard">${icon('user-plus', 18)}Another client</a>`;
-  bindCopy(root);
+  frame(root, { n: 4, ctx, title: 'Go live', sub: `${ctx.name} is set up. Work through the checklist and install the POS.`,
+    body: `<div class="grid two" style="margin:0">
+        <section class="card" id="cl"></section>
+        <section class="card"><h2>Install</h2>
+          <ol style="padding-left:20px;margin:0 0 var(--sp-3)"><li>Set up the shop and staff in the Back Office.</li><li>Open the POS on each phone, sign in with the admin email and password.</li><li>Add it to the home screen.</li></ol>
+          ${copyRow('Back Office', CONFIG.BACK_OFFICE_URL)}
+          ${copyRow('POS app', CONFIG.POS_URL)}
+        </section></div>`,
+    foot: `<a class="btn ghost" href="#/onboard">${icon('user-plus', 16)}Another client</a><span class="spacer"></span><a class="btn primary" href="#/business/${encodeURIComponent(wiz.org)}">Open business${icon('arrow-right', 16)}</a>`,
+    canGo: go });
   renderChecklist(root.querySelector('#cl'), d, steps, wiz.org, () => renderChecklist(root.querySelector('#cl'), d, steps, wiz.org));
-}
-
-function bindCopy(root) {
-  root.querySelectorAll('[data-copy]').forEach((b) => {
-    b.onclick = () => copyText(b.dataset.copy);
-  });
 }

@@ -1,13 +1,16 @@
 import { supabase } from '../supabase.js';
 import { state } from '../state.js';
-import { esc, stateBadge, fmtDate, SOURCES, icon, emptyState } from '../ui.js';
+import { esc, stateBadge, fmtDate, SOURCES, icon, emptyState, daysUntil } from '../ui.js';
 import { mountDateRange } from '../components/controls.js';
 
-export async function renderBusinesses(root) {
+const PRESET_STATES = ['none', 'trial', 'active', 'grace', 'read_only', 'suspended', 'cancelled'];
+
+export async function renderBusinesses(root, preset = '') {
   const { data, error } = await supabase.rpc('dev_list_businesses');
   if (error) throw new Error(error.message);
   const all = (data || []).filter((b) => !b.subscription || b.subscription.mode === state.mode);
   root.innerHTML = `
+    ${preset === 'ending' ? `<div class="banner info">${icon('clock', 18)}<span class="grow">Showing trials and renewals ending within 7 days.</span><a class="btn small" href="#/businesses">Show all</a></div>` : ''}
     <div class="toolbar">
       <div class="search grow-s">${icon('search', 18)}<input type="search" id="q" placeholder="Search" /></div>
       <select id="st"><option value="">All states</option><option value="none">Not set up</option><option value="trial">Trial</option><option value="active">Active</option>
@@ -18,11 +21,13 @@ export async function renderBusinesses(root) {
     </div>
     <div class="table-wrap"><table class="stack"><thead><tr><th>Business</th><th>State</th><th>Devices</th><th>Ends</th><th>Paid via</th></tr></thead><tbody id="rows"></tbody></table></div>`;
   let range = null;
+  if (PRESET_STATES.includes(preset)) root.querySelector('#st').value = preset;
   mountDateRange(root.querySelector('#dr'), { label: 'Any end date', onChange: (v) => { range = v; paint(); } });
   const paint = () => {
     const q = root.querySelector('#q').value.trim().toLowerCase();
     const st = root.querySelector('#st').value, src = root.querySelector('#src').value;
-    const rows = all.filter((b) => (!st || (b.state?.state || 'none') === st)
+    const soon = (b) => ['trial', 'active'].includes(b.state?.state) && b.state?.ends_at && daysUntil(b.state.ends_at) >= 0 && daysUntil(b.state.ends_at) <= 7;
+    const rows = all.filter((b) => (preset !== 'ending' || soon(b)) && (!st || (b.state?.state || 'none') === st)
       && (!src || b.subscription?.source === src)
       && (!range || (b.state?.ends_at && b.state.ends_at.slice(0, 10) >= range.from && b.state.ends_at.slice(0, 10) <= range.to))
       && (!q || [b.name, b.owner_name, b.owner_email].some((x) => String(x || '').toLowerCase().includes(q))));
