@@ -1,4 +1,4 @@
-// Public values only. The Paystack SECRET keys (sk_test..., sk_live...) never go in this repo: they are Supabase secrets.
+// Public values only. The online payment SECRET keys (sk_test..., sk_live...) never go in this repo: they are Supabase secrets.
 export const VERSION = '0.05.0';
 export const CONFIG = {
   SUPABASE_URL: 'https://nceblfeenegfzebeiivx.supabase.co',
@@ -10,5 +10,5 @@ export const CONFIG = {
   DEFAULT_CURRENCY: 'KES',
   // where clients register and where they install the POS (used on the onboarding page)
   BACK_OFFICE_URL: 'https://quicksellke.com',
-  POS_URL: 'https://davidkasimilu.github.io/qs-pos-mobile/',
+  POS_URL: 'https://quicksellpos.netlify.app',
 };

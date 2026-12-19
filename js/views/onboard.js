@@ -9,7 +9,7 @@ import { renderChecklist, loadSteps } from './checklist.js';
 const STEPS = [['Business', 'store'], ['Plan', 'tag'], ['Devices', 'smartphone'], ['Payment', 'banknote'], ['Go live', 'shield-check']];
 const wiz = { org: null, step: 0, max: 0, pick: null, plan: null, quoteTotal: null };
 const START = {
-  trial: ['Free trial', 'Pays later by Paystack'],
+  trial: ['Free trial', 'Pays later online'],
   cash: ['Paid directly', 'Cash, bank or M-PESA'],
   complimentary: ['Complimentary', 'Free until a date'],
 };
@@ -131,7 +131,7 @@ function planStep(root, ctx, go) {
     root.querySelectorAll('[data-type]').forEach((b) => b.classList.toggle('on', b.dataset.type === p.type));
     $('#l-trial').style.display = p.type === 'trial' ? '' : 'none';
     $('#l-until').style.display = p.type === 'complimentary' ? '' : 'none';
-    $('#t-hint').textContent = p.type === 'cash' ? 'The plan starts now and becomes active when you record the payment.' : p.type === 'trial' ? 'They can pay by Paystack any time during the trial.' : 'No payment is taken.';
+    $('#t-hint').textContent = p.type === 'cash' ? 'The plan starts now and becomes active when you record the payment.' : p.type === 'trial' ? 'They can pay online any time during the trial.' : 'No payment is taken.';
     paintSummary(root, ctx, p);
   };
   root.querySelectorAll('[data-type]').forEach((b) => { b.onclick = () => { p.type = b.dataset.type; paint(); }; });
@@ -211,7 +211,7 @@ function paymentStep(root, ctx, go) {
       </div>
       <label>Receipt number<input type="text" id="p-ref" placeholder="Receipt or M-PESA code" /></label>
       <label>Note<input type="text" id="p-note" /></label>`
-      : emptyState({ icon: 'circle-check', tone: 'ok', title: 'No payment needed', text: 'Trials pay by Paystack later and complimentary plans are free.' }),
+      : emptyState({ icon: 'circle-check', tone: 'ok', title: 'No payment needed', text: 'Trials pay online later and complimentary plans are free.' }),
     foot: `<button type="button" class="btn" id="back">${icon('arrow-left', 16)}Back</button><span class="spacer"></span>
       ${needed ? `<button type="button" class="btn ghost" id="p-skip">Skip for now</button><button type="button" class="btn primary" id="p-save">${holdLabel('banknote', 'Hold to record')}</button>`
         : `<button type="button" class="btn primary" id="next">Next${icon('arrow-right', 16)}</button>`}`,

@@ -41,7 +41,7 @@ function paint(body, a) {
     </div>
     <section class="card viz" id="chart-card"><div class="page-head"><h2>Revenue by month</h2><div class="row-actions" style="margin:0">
       <button class="btn small" type="button" id="tgl">${icon('scroll-text', 16)}Table</button></div></div>
-      <div class="legend"><span><i class="sw s1"></i>Paystack</span><span><i class="sw s2"></i>Direct</span></div>
+      <div class="legend"><span><i class="sw s1"></i>Online payment</span><span><i class="sw s2"></i>Direct</span></div>
       <div id="chart"></div><div id="tbl" hidden></div><div class="tip" id="tip" hidden></div></section>
     <div class="grid two">
       <section class="card"><h2>Billing states</h2><table class="stack"><tbody>${Object.entries(st).map(([k, n]) => `<tr><td data-l="State">${esc(LABEL[k] || k)}</td><td data-l="Businesses">${n}</td></tr>`).join('') || '<tr><td class="empty">No subscriptions.</td></tr>'}</tbody></table>
@@ -51,7 +51,7 @@ function paint(body, a) {
     <div class="grid two">
       <section class="card"><h2>POS app versions</h2>${versions(a.app_versions || [])}</section>
       <section class="card"><h2>Revenue by source</h2><table class="stack"><tbody>
-        <tr><td data-l="Source">Paystack</td><td data-l="Amount">${fmtMoney(rev.paystack || 0, cur)}</td></tr>
+        <tr><td data-l="Source">Online payment</td><td data-l="Amount">${fmtMoney(rev.paystack || 0, cur)}</td></tr>
         <tr><td data-l="Source">Direct</td><td data-l="Amount">${fmtMoney(rev.cash || 0, cur)}</td></tr>
         ${a.sales ? `<tr><td data-l="Sold through POS">${a.sales.count} sales</td><td data-l="Amount">${fmtMoney(a.sales.total, cur)}</td></tr>` : ''}</tbody></table></section>
     </div>`;
@@ -74,7 +74,7 @@ function chart(body, a) {
   const mag = 10 ** Math.floor(Math.log10(max / 3)); const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((x) => max / x <= 3) || 10 * mag; const top = Math.ceil(max / step) * step;
   const y = (v) => T + (H - T - B) * (1 - v / top);
   const slot = (W - L - R) / rows.length, bw = Math.min(34, slot * 0.62);
-  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Revenue by month, Paystack and direct" class="vz">`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Revenue by month, online payment and direct" class="vz">`;
   for (let i = 0; i <= top / step; i++) { const v = step * i; svg += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" class="ax">${compact(v)}</text>`; }
   rows.forEach((r, i) => {
     const x = L + slot * i + (slot - bw) / 2;
@@ -91,12 +91,12 @@ function chart(body, a) {
     const i = Number(e.target.dataset.i); if (Number.isNaN(i)) return;
     const r = rows[i]; const box = card.getBoundingClientRect();
     tip.hidden = false;
-    tip.innerHTML = `<b>${esc(r.month)}</b><br>Paystack ${fmtMoney(r.paystack, a.currency)}<br>Direct ${fmtMoney(r.cash, a.currency)}<br><b>Total ${fmtMoney(r.paystack + r.cash, a.currency)}</b>`;
+    tip.innerHTML = `<b>${esc(r.month)}</b><br>Online payment ${fmtMoney(r.paystack, a.currency)}<br>Direct ${fmtMoney(r.cash, a.currency)}<br><b>Total ${fmtMoney(r.paystack + r.cash, a.currency)}</b>`;
     const x = Math.min(Math.max(8, e.clientX - box.left + 12), box.width - tip.offsetWidth - 8);
     tip.style.left = `${x}px`; tip.style.top = `${Math.max(40, e.clientY - box.top - 70)}px`;
   };
   c.addEventListener('pointermove', show); c.addEventListener('pointerdown', show); c.addEventListener('pointerleave', () => { tip.hidden = true; });
-  body.querySelector('#tbl').innerHTML = `<table class="stack"><thead><tr><th>Month</th><th>Paystack</th><th>Direct</th><th>Total</th></tr></thead><tbody>${rows.map((r) => `<tr><td data-l="Month">${esc(r.month)}</td><td data-l="Paystack">${fmtMoney(r.paystack, a.currency)}</td><td data-l="Direct">${fmtMoney(r.cash, a.currency)}</td><td data-l="Total">${fmtMoney(r.paystack + r.cash, a.currency)}</td></tr>`).join('')}</tbody></table>`;
+  body.querySelector('#tbl').innerHTML = `<table class="stack"><thead><tr><th>Month</th><th>Online payment</th><th>Direct</th><th>Total</th></tr></thead><tbody>${rows.map((r) => `<tr><td data-l="Month">${esc(r.month)}</td><td data-l="Paystack">${fmtMoney(r.paystack, a.currency)}</td><td data-l="Direct">${fmtMoney(r.cash, a.currency)}</td><td data-l="Total">${fmtMoney(r.paystack + r.cash, a.currency)}</td></tr>`).join('')}</tbody></table>`;
   body.querySelector('#tgl').onclick = () => { const t = body.querySelector('#tbl'); t.hidden = !t.hidden; c.hidden = !t.hidden; };
 }
 

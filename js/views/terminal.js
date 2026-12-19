@@ -71,7 +71,7 @@ const COMMANDS = {
       const t0 = performance.now();
       const { data, error } = await supabase.functions.invoke('paystack-checkout', { body: { action: 'status' } });
       const ms = Math.round(performance.now() - t0);
-      out(error || !data ? `functions: not reachable (${ms} ms). Is paystack-checkout deployed?` : `functions: ${ms} ms`, error || !data ? 'err' : 'ok');
+      out(error || !data ? `functions: not reachable (${ms} ms). Is the online payment function deployed?` : `functions: ${ms} ms`, error || !data ? 'err' : 'ok');
     }
     if (!['db', 'fn', 'all'].includes(what)) throw new Error('Use: ping db | ping fn');
   }],
@@ -127,9 +127,9 @@ const COMMANDS = {
     if (error) throw new Error(error.message);
     table(data.map((r) => ({ when: fmtDateTime(r.at), who: r.actor_email || '-', action: r.action })), ['when', 'who', 'action']).forEach((l) => out(l));
   }],
-  paystack: ['Paystack keys and server check: paystack status', async (a, f, out) => {
+  payments: ['Online payment keys and server check: payments status', async (a, f, out) => {
     const { data, error } = await supabase.functions.invoke('paystack-checkout', { body: { action: 'status' } });
-    if (error || !data) throw new Error('The paystack-checkout function did not answer. Is it deployed?');
+    if (error || !data) throw new Error('The online payment function did not answer. Is it deployed?');
     out(`test key ${data.test ? 'set' : 'MISSING'}   live key ${data.live ? 'set' : 'MISSING'}   cron secret ${data.cron ? 'set' : 'MISSING'}`, data.test && data.live && data.cron ? 'ok' : 'warn');
   }],
 };

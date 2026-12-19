@@ -19,7 +19,7 @@ const STATES = {
 };
 export const badge = (text, kind = 'muted', ic = '') => `<span class="badge ${kind}">${ic ? icon(ic, 12) : ''}${esc(text)}</span>`;
 export const stateBadge = (state) => { const [t, c, i] = STATES[state] || [state || '-', 'muted', '']; return badge(t, c, i); };
-export const SOURCES = { paystack: 'Paystack', cash: 'Cash / direct', complimentary: 'Complimentary' };
+export const SOURCES = { paystack: 'Online payment', cash: 'Cash / direct', complimentary: 'Complimentary' };
 
 export function toast(message, kind = 'ok') {
   let host = $('#toasts');

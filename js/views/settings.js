@@ -24,7 +24,7 @@ export async function renderSettings(root) {
       </div>
     </div>
     <div class="card" id="pay-card">
-      <div class="page-head"><h2>Paystack</h2><button class="btn small" id="ps-check">${icon('refresh-cw', 16)}Check</button></div>
+      <div class="page-head"><h2>Online payment</h2><button class="btn small" id="ps-check">${icon('refresh-cw', 16)}Check</button></div>
       <div id="ps-status" class="muted">Not checked yet.</div>
       <label style="margin-top:12px">Webhook URL<div class="copy-row"><code>${esc(hook)}</code><button type="button" class="btn small" data-copy="${esc(hook)}" aria-label="Copy">${icon('copy', 16)}</button></div></label>
     </div>

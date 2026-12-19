@@ -4,11 +4,11 @@ Control room for the whole platform. Plain HTML and JavaScript, no build step, s
 
 ## Pages
 - **Overview**: businesses, devices paid vs in use, billing states.
-- **Businesses**: search and filter by state, payment type and end date. Open one to set its subscription, sign devices out, record a cash payment, give free days, add discounts, create a Paystack payment link, and follow its go-live checklist.
+- **Businesses**: search and filter by state, payment type and end date. Open one to set its subscription, sign devices out, record a cash payment, give free days, add discounts, create an online payment link, and follow its go-live checklist.
 - **Onboard a client**: pick a registered business, choose how it starts (free trial, paid directly, complimentary), record the first payment, install steps.
 - **Pricing & rules**: price per device per month (Test and Live separate), longer-period discounts, grace days, trial days, offline limit, calculator.
 - **Audit log**: every change, filterable by text, action and date.
-- **Settings**: change your PIN, developers, Paystack check and webhook URL.
+- **Settings**: change your PIN, developers, online payment check and webhook URL.
 - Account menu (top right): Test / Live mode, light / dark theme, sign out.
 - Saving and deleting need a **hold** on the button (it fills while you hold).
 
@@ -35,5 +35,5 @@ How money flows: the server works out the price (never the browser) and creates 
 
 ## Analytics and Terminal
 
-- **Analytics** (`#/analytics`): income now and by month (Paystack vs direct), billing states, top businesses, app versions in use, renewals due, and POS sales if the `sales` table has `total` and `created_at`. Pick a date range at the top.
-- **Terminal** (`#/terminal`): fixed commands only, no free SQL. Type `help`. Examples: `systeminfo`, `ping db`, `ping fn`, `db status`, `db tables`, `jobs`, `paystack status`, `biz mama`, `sub mama`, `sessions mama`, `audit 10`. Commands that change data (`kick`, `grant`) only show what they would do until you add `--yes`, and run through the same audited functions as the buttons. The read-only support role cannot run them.
+- **Analytics** (`#/analytics`): income now and by month (online vs direct), billing states, top businesses, app versions in use, renewals due, and POS sales if the `sales` table has `total` and `created_at`. Pick a date range at the top.
+- **Terminal** (`#/terminal`): fixed commands only, no free SQL. Type `help`. Examples: `systeminfo`, `ping db`, `ping fn`, `db status`, `db tables`, `jobs`, `payments status`, `biz mama`, `sub mama`, `sessions mama`, `audit 10`. Commands that change data (`kick`, `grant`) only show what they would do until you add `--yes`, and run through the same audited functions as the buttons. The read-only support role cannot run them.

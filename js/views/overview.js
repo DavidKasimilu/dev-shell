@@ -74,7 +74,7 @@ export async function renderOverview(root) {
         <div class="card attn">${shown.length ? shown.map(attnRow).join('') + (items.length > shown.length ? `<div class="attn-row"><div class="attn-main"><span>${items.length - shown.length} more not shown</span></div><a class="btn small attn-act" href="#/businesses">View all</a></div>` : '')
           : emptyState({ icon: 'circle-check', tone: 'ok', title: 'All good', text: 'No trials ending soon, nothing in grace or expired, no payment problems.' })}</div>
         ${monthly.length ? `<div class="sec-head" style="margin-top:var(--sp-6)"><h2>Revenue, last ${monthly.length} months</h2><a href="#/analytics">Analytics</a></div>
-          <div class="card"><div class="legend"><span><i class="sw s1"></i>Paystack</span><span><i class="sw s2"></i>Direct</span></div>
+          <div class="card"><div class="legend"><span><i class="sw s1"></i>Online payment</span><span><i class="sw s2"></i>Direct</span></div>
           <div class="bar-chart" role="img" aria-label="Revenue by month">${monthly.map((m) => `<div class="bar-col"><div class="bar-stack" style="height:${Math.max(2, (100 * tot(m)) / maxBar)}%" title="${esc(monthName(m.month))}: ${esc(fmtMoney(tot(m), cur))}">
             ${m.cash ? `<i class="c" style="height:${(100 * m.cash) / tot(m)}%"></i>` : ''}${m.paystack ? `<i class="p" style="height:${(100 * m.paystack) / tot(m)}%"></i>` : ''}</div><small class="muted">${esc(monthName(m.month))}</small></div>`).join('')}</div></div>` : ''}
       </div>

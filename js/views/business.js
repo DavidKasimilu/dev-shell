@@ -167,7 +167,7 @@ export async function renderBusiness(root, org, tab = '') {
             <label>Note<input type="text" id="pay-note" ${dis} /></label>
             <button class="btn primary hold" id="pay-save" ${dis}>${holdLabel('banknote', 'Hold to record')}</button>` : '<p class="muted">Set the subscription first.</p>'}
         </section>
-        <section class="card"><h2>Pay by Paystack</h2>
+        <section class="card"><h2>Pay online</h2>
           ${card ? `<p class="status-line muted">${icon('credit-card', 18)}<span>${esc(card.brand || 'Card')} ending ${esc(card.last4 || '')}${card.exp ? ` &middot; ${esc(card.exp)}` : ''}</span></p>` : '<p class="muted">No saved card.</p>'}
           ${sub ? `<div class="row gap"><label class="grow">Months<select id="lk-mon">${periods.filter((p) => p.mode === sub.mode && p.active).map((p) => `<option value="${p.months}">${p.months} month${p.months === 1 ? '' : 's'}</option>`).join('') || '<option value="1">1 month</option>'}</select></label></div>
             <button class="btn" id="lk-make" ${dis}>${icon('link', 16)}Create payment link</button><div id="lk-out"></div>` : '<p class="muted">Set the subscription first.</p>'}
@@ -232,7 +232,7 @@ export async function renderBusiness(root, org, tab = '') {
     root.querySelector('#pay-rows').innerHTML = rows.map((p) => { const [t, c, i] = PAY_STATUS[p.status] || [p.status, 'muted', ''];
       return `<tr><td data-l="Date">${fmtDate(p.paid_at || p.created_at)}</td><td data-l="Via">${esc(SOURCES[p.source] || p.source)}</td><td data-l="Reference">${esc(p.reference || '-')}</td>
         <td data-l="Period">${p.period_from ? `${fmtDate(p.period_from)} - ${fmtDate(p.period_to)}` : '-'}</td><td data-l="Amount" class="num">${fmtMoney(p.amount, p.currency)}</td><td data-l="Status">${badge(t, c, i)}</td></tr>`; }).join('')
-      || `<tr><td colspan="6" class="empty">${emptyState({ icon: 'receipt', title: 'No payments', text: 'Recorded and Paystack payments show up here.' })}</td></tr>`;
+      || `<tr><td colspan="6" class="empty">${emptyState({ icon: 'receipt', title: 'No payments', text: 'Recorded and online payments show up here.' })}</td></tr>`;
   };
   mountDateRange(root.querySelector('#pay-dr'), { onChange: (v) => { range = v; paintPay(); } });
   paintPay();
@@ -306,7 +306,7 @@ export async function renderBusiness(root, org, tab = '') {
     toast('Added.'); again();
   });
 
-  // payment link (Paystack): the server works out the price, we only show the link
+  // payment link (online): the server works out the price, we only show the link
   root.querySelector('#lk-make')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget; btn.disabled = true;
     try {
