@@ -1,6 +1,6 @@
 import { supabase } from '../supabase.js';
 import { state } from '../state.js';
-import { esc, stateBadge, fmtDate, SOURCES, icon } from '../ui.js';
+import { esc, stateBadge, fmtDate, SOURCES, icon, emptyState } from '../ui.js';
 import { mountDateRange } from '../components/controls.js';
 
 export async function renderBusinesses(root) {
@@ -34,7 +34,7 @@ export async function renderBusinesses(root) {
         <td data-l="Devices">${b.subscription ? `${b.seats_active} / ${b.subscription.devices_allowed}` : `${b.seats_active} in use`}</td>
         <td data-l="Ends">${fmtDate(b.state?.ends_at)}</td>
         <td data-l="Paid via">${esc(b.subscription ? (SOURCES[b.subscription.source] || b.subscription.source) : '-')}</td>
-      </tr>`).join('') : '<tr><td colspan="5" class="empty">No businesses match.</td></tr>';
+      </tr>`).join('') : `<tr><td colspan="5" class="empty">${all.length ? emptyState({ icon: 'search', title: 'No businesses match', text: 'Try a different search or clear a filter.' }) : emptyState({ icon: 'store', title: 'No businesses yet', text: 'Businesses show up here once they register.', action: { label: 'Start onboarding', href: '#/onboard' } })}</td></tr>`;
     root.querySelectorAll('tr[data-org]').forEach((tr) => { tr.onclick = () => { window.location.hash = `#/business/${encodeURIComponent(tr.dataset.org)}`; }; });
   };
   root.querySelector('#q').oninput = paint;

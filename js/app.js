@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js';
 import { state } from './state.js';
-import { $, $$, esc, toast, icon } from './ui.js';
+import { $, $$, esc, toast, icon, skeleton } from './ui.js';
 import { VERSION } from './config.js';
 import { autoEnhance } from './components/controls.js';
 import { renderLogin, renderForcePin } from './views/auth.js';
@@ -91,6 +91,7 @@ function renderShell() {
   $('#btn-account').onclick = (e) => { e.stopPropagation(); toggleAccount(); };
   document.addEventListener('click', (e) => { if (!e.target.closest('#acct-menu')) closeAccount(); });
   paintMode();
+  paintThemeColor();
   window.addEventListener('hashchange', route);
   route();
 }
@@ -114,10 +115,17 @@ function toggleAccount() {
     b.onclick = () => {
       document.documentElement.setAttribute('data-theme', b.dataset.theme);
       try { localStorage.setItem('dd-theme', b.dataset.theme); } catch (e) { /* ignore */ }
+      paintThemeColor();
       closeAccount();
     };
   });
   m.querySelector('#m-out').onclick = async () => { await supabase.auth.signOut(); window.location.hash = ''; window.location.reload(); };
+}
+
+// colours the phone's browser bar to match the top bar
+function paintThemeColor() {
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute('content', document.documentElement.getAttribute('data-theme') === 'dark' ? '#16181d' : '#ffffff');
 }
 
 function paintMode() {
@@ -140,7 +148,8 @@ async function route() {
   $('#crumb-section').textContent = isBiz ? 'Businesses' : '';
   $('#crumb-title').textContent = isBiz ? 'Business' : entry[1];
   view.scrollTop = 0;
-  view.innerHTML = '<div class="loading">Loading...</div>';
+  view.classList.remove('enter');
+  view.innerHTML = skeleton();
   try {
     if (isBiz) await renderBusiness(view, decodeURIComponent(hash.slice('#/business/'.length)));
     else await entry[2](view, decodeURIComponent(hash.split('/')[2] || ''));
@@ -148,6 +157,9 @@ async function route() {
     console.error(e);
     view.innerHTML = `<div class="notice bad">${esc(e?.message || 'This page could not be loaded.')}</div>`;
   }
+  // a light fade and 8px rise once the content is in (skipped for reduced-motion users by the CSS)
+  void view.offsetWidth;
+  view.classList.add('enter');
 }
 
 autoEnhance();

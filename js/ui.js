@@ -11,21 +11,40 @@ export const fmtMoney = (n, cur = 'KES') => (n == null || n === '' ? '-' : `${Nu
 export const toInputDate = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '');
 export const fromInputDate = (v, endOfDay = true) => (v ? new Date(`${v}T${endOfDay ? '23:59:59' : '00:00:00'}+03:00`).toISOString() : null);
 
+// One badge style everywhere: soft tint, an icon plus a word (never colour alone).
+// green = active / paid, amber = trial / grace, red = failed / suspended, blue = information, grey = neutral.
 const STATES = {
-  none: ['Not set up', 'muted'], trial: ['Trial', 'info'], active: ['Active', 'ok'], grace: ['Grace period', 'warn'],
-  read_only: ['Expired', 'bad'], suspended: ['Suspended', 'bad'], cancelled: ['Cancelled', 'muted'],
+  none: ['Not set up', 'muted', 'circle-dashed'], trial: ['Trial', 'warn', 'clock'], active: ['Active', 'ok', 'circle-check'], grace: ['Grace period', 'warn', 'triangle-alert'],
+  read_only: ['Expired', 'bad', 'circle-alert'], suspended: ['Suspended', 'bad', 'ban'], cancelled: ['Cancelled', 'muted', 'circle-x'],
 };
-export const stateBadge = (state) => { const [t, c] = STATES[state] || [state || '-', 'muted']; return `<span class="badge ${c}">${esc(t)}</span>`; };
+export const badge = (text, kind = 'muted', ic = '') => `<span class="badge ${kind}">${ic ? icon(ic, 12) : ''}${esc(text)}</span>`;
+export const stateBadge = (state) => { const [t, c, i] = STATES[state] || [state || '-', 'muted', '']; return badge(t, c, i); };
 export const SOURCES = { paystack: 'Paystack', cash: 'Cash / direct', complimentary: 'Complimentary' };
 
 export function toast(message, kind = 'ok') {
   let host = $('#toasts');
-  if (!host) { host = document.createElement('div'); host.id = 'toasts'; document.body.appendChild(host); }
+  if (!host) { host = document.createElement('div'); host.id = 'toasts'; host.setAttribute('role', 'status'); host.setAttribute('aria-live', 'polite'); document.body.appendChild(host); }
+  while (host.children.length >= 4) host.firstElementChild.remove();   // stack neatly, never pile up
   const t = document.createElement('div');
   t.className = `toast ${kind}`;
-  t.textContent = message;
+  t.innerHTML = `${icon(kind === 'bad' ? 'circle-alert' : 'circle-check', 18)}<span>${esc(message)}</span>`;
+  const close = () => { if (!t.isConnected) return; t.classList.add('out'); setTimeout(() => t.remove(), 150); };
+  t.onclick = close;
   host.appendChild(t);
-  setTimeout(() => t.remove(), kind === 'bad' ? 6000 : 3000);
+  setTimeout(close, kind === 'bad' ? 6000 : 3000);
+}
+
+// Empty state: an icon, one line and (optionally) a button. `action` is { label, href }.
+export function emptyState({ icon: ic = 'inbox', title = 'Nothing here', text = '', action = null, tone = '' } = {}) {
+  return `<div class="empty-state ${tone}"><span class="es-ic">${icon(ic, 22)}</span><b>${esc(title)}</b>${text ? `<p>${esc(text)}</p>` : ''}${action ? `<a class="btn" href="${esc(action.href)}">${esc(action.label)}</a>` : ''}</div>`;
+}
+
+// Skeleton loader shown while a page fetches: a title block, a few number cards and a table.
+export function skeleton({ kpis = 4, rows = 5 } = {}) {
+  const row = '<div class="sk-row"><i class="sk sk-line sk-w80"></i><i class="sk sk-line sk-w60"></i><i class="sk sk-line sk-w40"></i><i class="sk sk-line sk-w60"></i></div>';
+  return `<div aria-busy="true" aria-label="Loading"><i class="sk sk-head"></i>
+    ${kpis ? `<div class="grid kpis">${'<div class="card kpi"><i class="sk sk-line sk-w60"></i><i class="sk sk-num"></i></div>'.repeat(kpis)}</div>` : ''}
+    <div class="table-wrap">${row.repeat(rows)}</div></div>`;
 }
 
 export function confirmDialog(message, { title = 'Are you sure?', okLabel = 'Confirm', danger = false } = {}) {

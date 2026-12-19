@@ -1,6 +1,6 @@
 import { supabase } from '../supabase.js';
 import { state } from '../state.js';
-import { esc, stateBadge, fmtDate, icon } from '../ui.js';
+import { esc, stateBadge, fmtDate, icon, emptyState } from '../ui.js';
 
 export async function renderOverview(root) {
   const [ov, list] = await Promise.all([supabase.rpc('dev_overview'), supabase.rpc('dev_list_businesses')]);
@@ -32,6 +32,6 @@ export async function renderOverview(root) {
     ${attention.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>Business</th><th>State</th><th>Ends</th><th>Devices</th></tr></thead><tbody>
       ${attention.map((b) => `<tr class="click" data-org="${esc(b.organization_id)}"><td data-l="Business"><b>${esc(b.name || 'Unnamed')}</b></td><td data-l="State">${stateBadge(b.state?.state)}</td>
         <td data-l="Ends">${fmtDate(b.state?.ends_at)}</td><td data-l="Devices">${b.seats_active} / ${b.subscription?.devices_allowed ?? '-'}</td></tr>`).join('')}</tbody></table></div>`
-      : '<div class="card empty">All good.</div>'}`;
+      : `<div class="card">${emptyState({ icon: 'circle-check', tone: 'ok', title: 'All good', text: 'No trials ending soon, and nothing in grace or expired.' })}</div>`}`;
   root.querySelectorAll('tr[data-org]').forEach((tr) => { tr.onclick = () => { window.location.hash = `#/business/${encodeURIComponent(tr.dataset.org)}`; }; });
 }
