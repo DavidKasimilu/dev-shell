@@ -8,7 +8,7 @@ Control room for the whole platform. Plain HTML and JavaScript, no build step, s
 - **Onboard a client**: pick a registered business, choose how it starts (free trial, paid directly, complimentary), record the first payment, install steps.
 - **Pricing & rules**: price per device per month (Test and Live separate), longer-period discounts, grace days, trial days, offline limit, calculator.
 - **Audit log**: every change, filterable by text, action and date.
-- **Settings**: change your PIN, developers, online payment check and webhook URL.
+- **Settings**: change your PIN, developers, online payment check.
 - Account menu (top right): Test / Live mode, light / dark theme, sign out.
 - Saving and deleting need a **hold** on the button (it fills while you hold).
 
@@ -24,7 +24,6 @@ Your publishable keys are in `js/config.js` (safe in a repo). The **secret keys 
 1. Supabase > Edge Functions > Secrets: add `PAYSTACK_SECRET_TEST` (sk_test_...), `PAYSTACK_SECRET_LIVE` (sk_live_...). `CRON_SECRET` is the one you already set. Optional: `PAYSTACK_CALLBACK_URL` (where a client lands after paying, default https://quicksellke.com/).
 2. Deploy both functions from `Back-Office/supabase/functions/`, with **Verify JWT turned off** for each (they check the caller or the Paystack signature themselves):
    `supabase functions deploy paystack-checkout --no-verify-jwt` and `supabase functions deploy paystack-webhook --no-verify-jwt`.
-3. In Paystack > Settings > API Keys & Webhooks, set the Test webhook URL and the Live webhook URL to the address shown in **Settings** here (`.../functions/v1/paystack-webhook`).
 4. Run `paystack-schedule.sql` once (after replacing the two placeholders) for automatic card renewals.
 5. In **Settings** press Check to see which secrets are set.
 
