@@ -3,6 +3,7 @@ import { supabase } from '../supabase.js';
 import { state } from '../state.js';
 import { CONFIG } from '../config.js';
 import { esc, toast, onHold, holdLabel, icon, fmtMoney, quote } from '../ui.js';
+import { fx, show, hasRate } from '../fx.js';
 
 const RULES = [
   ['grace_days', 'Grace days', '', 0, 90],
@@ -30,9 +31,10 @@ export async function renderPricing(root) {
       <section class="card">
         <h2>Price per device <span class="badge ${mode === 'test' ? 'warn' : 'ok'}">${mode.toUpperCase()}</span></h2>
         <div class="row gap">
-          <label class="grow">Per device, per month<input type="number" min="0" step="0.01" id="ppd" value="${price.price_per_device_month ?? ''}" placeholder="Not set" ${dis} /></label>
-          <label style="width:110px">Currency<input type="text" id="cur" maxlength="3" value="${esc(price.currency || CONFIG.DEFAULT_CURRENCY)}" ${dis} /></label>
+          <label class="grow">Per device, per month (${esc(fx.base)})<input type="number" min="0" step="0.01" id="ppd" value="${price.price_per_device_month ?? ''}" placeholder="Not set" ${dis} /></label>
+          <label style="width:110px">Currency<input type="text" id="cur" maxlength="3" value="${esc(fx.base)}" disabled title="Prices are always saved in the base currency" /></label>
         </div>
+        <p class="muted" id="conv" style="margin:0 0 12px"></p>
         <button class="btn" id="save-price" ${dis}>${holdLabel('save', 'Hold to save')}</button>
       </section>
       <section class="card">
@@ -56,7 +58,10 @@ export async function renderPricing(root) {
     </section>`;
 
   const $ = (s) => root.querySelector(s);
-  const cur = () => $('#cur').value.trim().toUpperCase() || CONFIG.DEFAULT_CURRENCY;
+  const cur = () => fx.base;                    // prices are always saved in the base currency
+  // The same amount in the other currencies people see: their own, TZS for Tanzania, USD for Paystack
+  const others = () => [...new Set([fx.mine, 'TZS', 'USD'])].filter((c) => c !== fx.base && hasRate(c));
+  const alt = (n) => others().map((c) => show(n, fx.base, c)).join(' &middot; ');
   const ppd = () => ($('#ppd').value === '' ? null : Number($('#ppd').value));
 
   function paintPeriods() {
@@ -64,7 +69,7 @@ export async function renderPricing(root) {
       const q = quote({ pricePerDevice: ppd(), devices: 1, months: p.months, periodDiscount: p.discount_percent });
       return `<tr><td data-l="Months">${p.months}</td><td data-l="Discount %"><input type="number" min="0" max="100" step="0.5" data-i="${i}" data-f="discount_percent" value="${p.discount_percent}" ${dis} style="width:90px;margin:0" /></td>
         <td data-l="On"><input type="checkbox" data-i="${i}" data-f="active" ${p.active ? 'checked' : ''} ${dis} /></td>
-        <td data-l="1 device">${q ? fmtMoney(q.total, cur()) : '-'}</td><td data-l="">${ro ? '' : `<button class="btn small" data-del="${i}" aria-label="Remove">${icon('trash-2', 16)}</button>`}</td></tr>`;
+        <td data-l="1 device">${q ? `${fmtMoney(q.total, cur())}<small class="muted"><br>${alt(q.total)}</small>` : '-'}</td><td data-l="">${ro ? '' : `<button class="btn small" data-del="${i}" aria-label="Remove">${icon('trash-2', 16)}</button>`}</td></tr>`;
     }).join('') || '<tr><td colspan="5" class="empty">No periods.</td></tr>';
     $('#c-mon').innerHTML = periods.filter((p) => p.active).map((p) => `<option value="${p.months}">${p.months} month${p.months === 1 ? '' : 's'}</option>`).join('');
     calc();
@@ -73,11 +78,13 @@ export async function renderPricing(root) {
     const months = Number($('#c-mon').value || 1);
     const p = periods.find((x) => x.months === months);
     const q = quote({ pricePerDevice: ppd(), devices: Number($('#c-dev').value), months, periodDiscount: p?.discount_percent || 0, clientDiscount: Number($('#c-disc').value) });
-    $('#c-out').innerHTML = q ? `${fmtMoney(q.base, cur())} &minus; ${q.periodDiscount}% = <b>${fmtMoney(q.total, cur())}</b>`
+    $('#c-out').innerHTML = q ? `${fmtMoney(q.base, cur())} &minus; ${q.periodDiscount}% = <b>${fmtMoney(q.total, cur())}</b><div class="muted" style="margin-top:6px">${alt(q.total)}</div>`
       : '<span class="muted">Set the price first.</span>';
   }
-  paintPeriods();
-  ['#ppd', '#cur', '#c-dev', '#c-mon', '#c-disc'].forEach((s) => { $(s).addEventListener('input', paintPeriods); });
+  const paintConv = () => { const v = ppd(); $('#conv').innerHTML = v == null || !others().length ? '' : `Per device, per month: ${alt(v)}`; };
+  paintPeriods(); paintConv();
+  $('#ppd').addEventListener('input', paintConv);
+  ['#ppd', '#c-dev', '#c-mon', '#c-disc'].forEach((s) => { $(s).addEventListener('input', paintPeriods); });
   $('#period-rows').addEventListener('input', (e) => {
     const t = e.target; if (t.dataset.i == null) return;
     const p = periods[Number(t.dataset.i)];
@@ -99,7 +106,6 @@ export async function renderPricing(root) {
   onHold($('#save-price'), async () => {
     const v = ppd();
     if (v != null && !(v >= 0)) throw new Error('The price must be 0 or more.');
-    if (!/^[A-Z]{3}$/.test(cur())) throw new Error('The currency is 3 letters, like KES.');
     const { error } = await supabase.from('platform_pricing').upsert({ mode, price_per_device_month: v, currency: cur(), updated_at: new Date().toISOString() }, { onConflict: 'mode' });
     if (error) throw new Error(error.message);
     toast('Saved.');

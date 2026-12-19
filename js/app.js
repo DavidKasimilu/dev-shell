@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { loadFx } from './fx.js';
 import { state } from './state.js';
 import { $, $$, esc, toast, icon, skeleton, getDensity, setDensity, relTime } from './ui.js';
 import { initPalette, openPalette, showShortcuts, modKey } from './palette.js';
@@ -55,6 +56,7 @@ async function boot() {
     return renderLogin(root, 'This account is not a developer account.');
   }
   state.admin = admin;
+  await loadFx();
   if (!admin.pin_changed) return renderForcePin(root, admin, boot);
   renderShell();
 }

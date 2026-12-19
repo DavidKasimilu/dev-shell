@@ -1,6 +1,7 @@
 // Onboard a new client in a workspace: a stepper on the left, only the current step in the middle (Back and Next pinned
 // at the bottom), and a live summary on the right. Steps: Business, Plan, Devices, Payment, Go live.
 import { supabase } from '../supabase.js';
+import { fx, orgCurrency, convert, round } from '../fx.js';
 import { state } from '../state.js';
 import { CONFIG } from '../config.js';
 import { esc, toast, onHold, holdLabel, icon, copyText, fmtMoney, fmtDate, toInputDate, fromInputDate, quote, emptyState, SOURCES } from '../ui.js';
@@ -41,7 +42,8 @@ export async function renderOnboard(root, orgFromHash = '') {
   }
   if (!wiz.plan) wiz.plan = { type: 'trial', devices: 1, months: ctx.periods[0]?.months || 1, discount: 0, own: '', trialDays: Number(ctx.settings.default_trial_days ?? 14), until: toInputDate(new Date(Date.now() + 90 * 86400e3)) };
   ctx.name = d.shops[0]?.name || 'Business';
-  ctx.cur = ctx.price?.currency || CONFIG.DEFAULT_CURRENCY;
+  ctx.baseCur = ctx.price?.currency || fx.base;      // prices are saved in the base currency
+  ctx.cur = orgCurrency(wiz.org);                     // a Tanzanian business sees and pays TZS
   const go = (n) => { wiz.step = n; wiz.max = Math.max(wiz.max, n); renderOnboard(root, wiz.org); };
   const STEP_FNS = [null, planStep, devicesStep, paymentStep, goLive];
   return STEP_FNS[wiz.step](root, ctx, go);
@@ -53,12 +55,13 @@ function summaryRows(ctx, draft = {}) {
   const months = Number(p.months || 1);
   const q = ctx && p.type !== 'complimentary' ? quote({ pricePerDevice: p.own !== '' && p.own != null ? Number(p.own) : ctx.price?.price_per_device_month, devices: Number(p.devices), months,
     periodDiscount: ctx.periods.find((x) => x.months === months)?.discount_percent || 0, clientDiscount: Number(p.discount || 0) }) : null;
-  wiz.quoteTotal = q ? Number(q.total.toFixed(2)) : null;
+  const local = q ? convert(q.total, ctx.baseCur, ctx.cur) : null;
+  wiz.quoteTotal = !q ? null : local == null ? Number(q.total.toFixed(2)) : round(local, ctx.cur);
   const ends = p.type === 'trial' ? `Trial, ${p.trialDays} days` : p.type === 'complimentary' ? (p.until ? fmtDate(fromInputDate(p.until)) : '-') : 'After payment';
   return [
     ['Business', ctx.name], ['Start', START[p.type]?.[0] || '-'], ['Devices', String(p.devices || '-')],
     ['Period', `${months} month${months === 1 ? '' : 's'}`],
-    ['Price', p.type === 'complimentary' ? 'Free' : q ? fmtMoney(q.total, ctx.cur) : 'Set the price'], ['Ends', ends],
+    ['Price', p.type === 'complimentary' ? 'Free' : q ? fmtMoney(wiz.quoteTotal, ctx.cur) : 'Set the price'], ['Ends', ends],
   ];
 }
 const kvs = (rows) => rows.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('');

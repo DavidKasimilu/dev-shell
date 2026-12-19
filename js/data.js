@@ -1,5 +1,6 @@
 // Small shared cache so the palette, the bell and the shortcuts do not each ask the database for the same list.
 import { supabase } from './supabase.js';
+import { localizeAnalytics } from './fx.js';
 import { state } from './state.js';
 import { attentionItems } from './views/overview.js';
 
@@ -21,7 +22,7 @@ export function getAttention(force = false) {
     const today = new Date(), ago = new Date(today); ago.setDate(ago.getDate() - 29);
     att = { at: Date.now(), mode: state.mode, p: Promise.all([
       getBusinesses(force),
-      supabase.rpc('dev_analytics', { p_from: ymd(ago), p_to: ymd(today), p_mode: state.mode }).then((r) => (r.error ? null : r.data), () => null),
+      supabase.rpc('dev_analytics', { p_from: ymd(ago), p_to: ymd(today), p_mode: state.mode }).then((r) => (r.error ? null : localizeAnalytics(r.data)), () => null),
     ]).then(([rows, a]) => attentionItems(rows, a)) };
     att.p.catch(() => { att = { at: 0, p: null, mode: '' }; });
   }

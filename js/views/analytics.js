@@ -2,6 +2,7 @@
 import { supabase } from '../supabase.js';
 import { state } from '../state.js';
 import { esc, icon, fmtMoney } from '../ui.js';
+import { localizeAnalytics } from '../fx.js';
 import { mountDateRange } from '../components/controls.js';
 
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -16,6 +17,7 @@ export async function renderAnalytics(root) {
   const load = async () => {
     const body = root.querySelector('#body');
     const { data, error } = await supabase.rpc('dev_analytics', { p_from: range.from, p_to: range.to, p_mode: state.mode });
+    localizeAnalytics(data);
     if (error) { body.innerHTML = `<div class="notice bad">${esc(error.message)}</div>`; return; }
     paint(body, data);
   };
@@ -53,7 +55,7 @@ function paint(body, a) {
       <section class="card"><h2>Revenue by source</h2><table class="stack"><tbody>
         <tr><td data-l="Source">Online payment</td><td data-l="Amount">${fmtMoney(rev.paystack || 0, cur)}</td></tr>
         <tr><td data-l="Source">Direct</td><td data-l="Amount">${fmtMoney(rev.cash || 0, cur)}</td></tr>
-        ${a.sales ? `<tr><td data-l="Sold through POS">${a.sales.count} sales</td><td data-l="Amount">${fmtMoney(a.sales.total, cur)}</td></tr>` : ''}</tbody></table></section>
+        ${a.sales ? `<tr><td data-l="Sold through POS">${a.sales.count} sales</td><td data-l="Amount">${Number(a.sales.total || 0).toLocaleString('en-US')} <small class="muted">shop currency</small></td></tr>` : ''}</tbody></table></section>
     </div>`;
   body.querySelectorAll('tr[data-org]').forEach((tr) => { tr.onclick = () => { window.location.hash = `#/business/${encodeURIComponent(tr.dataset.org)}`; }; });
   chart(body, a);

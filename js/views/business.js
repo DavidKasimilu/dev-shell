@@ -1,5 +1,6 @@
 // One business: subscription, devices, payments, payment link, free time, discounts, go-live progress.
 import { supabase } from '../supabase.js';
+import { fx, orgCurrency, show, mine as inMine, fmt } from '../fx.js';
 import { state } from '../state.js';
 import { renderChecklist, loadSteps } from './checklist.js';
 import { mountDateRange } from '../components/controls.js';
@@ -31,7 +32,8 @@ export async function renderBusiness(root, org, tab = '') {
   const inUse = d.seats.filter((s) => !s.revoked_at).length;
 
   let current = TABS.some(([k]) => k === tab) ? tab : 'overview';
-  const cur = prices[sub?.mode || mode]?.currency || 'KES';
+  const cur = prices[sub?.mode || mode]?.currency || fx.base;   // prices are saved in the base currency
+  const ocur = orgCurrency(org);                                  // what this business pays in (TZS for Tanzania)
   const q = sub ? quote({ pricePerDevice: sub.price_per_device_month ?? prices[sub.mode]?.price_per_device_month, devices: sub.devices_allowed, months: sub.period_months || 1,
     periodDiscount: periods.find((p) => p.mode === sub.mode && p.months === (sub.period_months || 1))?.discount_percent || 0, clientDiscount: sub.discount_percent || 0 }) : null;
   const st = d.state?.state || 'none';
@@ -83,7 +85,7 @@ export async function renderBusiness(root, org, tab = '') {
         <div><span>Status</span><b>${stateBadge(st)}</b></div>
         <div><span>Devices</span><b>${inUse}${sub ? ` / ${sub.devices_allowed}` : ''}</b></div>
         <div><span>${endsLabel}</span><b>${fmtDate(d.state?.ends_at)}</b></div>
-        <div><span>Plan price</span><b>${q ? `${fmtMoney(q.total, cur)}<small class="muted"> / ${sub.period_months || 1} mo</small>` : '-'}</b></div>
+        <div><span>Plan price</span><b>${q ? `${show(q.total, cur, ocur)}<small class="muted"> / ${sub.period_months || 1} mo</small>${ocur !== fx.mine ? `<small class="muted"> &asymp; ${inMine(q.total, cur)}</small>` : ''}` : '-'}</b></div>
       </div>
       <div class="grid two">
         <section class="card" id="cl"></section>
@@ -161,7 +163,7 @@ export async function renderBusiness(root, org, tab = '') {
       <div class="grid two">
         <section class="card"><h2>Record a payment</h2>
           ${sub ? `<div class="row gap">
-            <label class="grow">Amount<input type="number" id="pay-amt" min="0" step="0.01" ${dis} /></label>
+            <label class="grow">Amount (${esc(ocur)})<input type="number" id="pay-amt" min="0" step="0.01" ${dis} /></label>
             <label class="grow">Months<input type="number" id="pay-mon" min="1" max="60" value="${esc(sub.period_months || 1)}" ${dis} /></label></div>
             <label>Receipt number<input type="text" id="pay-ref" ${dis} /></label>
             <label>Note<input type="text" id="pay-note" ${dis} /></label>
@@ -231,7 +233,7 @@ export async function renderBusiness(root, org, tab = '') {
     const rows = d.payments.filter((p) => !range || ((p.paid_at || p.created_at).slice(0, 10) >= range.from && (p.paid_at || p.created_at).slice(0, 10) <= range.to));
     root.querySelector('#pay-rows').innerHTML = rows.map((p) => { const [t, c, i] = PAY_STATUS[p.status] || [p.status, 'muted', ''];
       return `<tr><td data-l="Date">${fmtDate(p.paid_at || p.created_at)}</td><td data-l="Via">${esc(SOURCES[p.source] || p.source)}</td><td data-l="Reference">${esc(p.reference || '-')}</td>
-        <td data-l="Period">${p.period_from ? `${fmtDate(p.period_from)} - ${fmtDate(p.period_to)}` : '-'}</td><td data-l="Amount" class="num">${fmtMoney(p.amount, p.currency)}</td><td data-l="Status">${badge(t, c, i)}</td></tr>`; }).join('')
+        <td data-l="Period">${p.period_from ? `${fmtDate(p.period_from)} - ${fmtDate(p.period_to)}` : '-'}</td><td data-l="Amount" class="num">${inMine(p.amount, p.currency)}${p.currency && p.currency !== fx.mine ? `<small class="muted"><br>${esc(fmt(p.amount, p.currency))}${p.charged_currency ? ` &middot; charged ${esc(fmt(p.charged_amount, p.charged_currency))}` : ''}</small>` : ''}</td><td data-l="Status">${badge(t, c, i)}</td></tr>`; }).join('')
       || `<tr><td colspan="6" class="empty">${emptyState({ icon: 'receipt', title: 'No payments', text: 'Recorded and online payments show up here.' })}</td></tr>`;
   };
   mountDateRange(root.querySelector('#pay-dr'), { onChange: (v) => { range = v; paintPay(); } });
@@ -257,7 +259,7 @@ export async function renderBusiness(root, org, tab = '') {
     const q = quote({ pricePerDevice: own !== '' ? Number(own) : list, devices: Number(form.devices_allowed.value), months,
       periodDiscount: periods.find((p) => p.mode === m && p.months === months)?.discount_percent || 0, clientDiscount: Number(form.discount_percent.value) });
     root.querySelector('#quote').innerHTML = q
-      ? `${months} month${months === 1 ? '' : 's'}: ${fmtMoney(q.base, prices[m]?.currency || 'KES')} &minus; ${q.periodDiscount}%${q.clientDiscount ? ` &minus; ${q.clientDiscount}%` : ''} = <b>${fmtMoney(q.total, prices[m]?.currency || 'KES')}</b>`
+      ? `${months} month${months === 1 ? '' : 's'}: ${show(q.base, prices[m]?.currency || fx.base, ocur)} &minus; ${q.periodDiscount}%${q.clientDiscount ? ` &minus; ${q.clientDiscount}%` : ''} = <b>${show(q.total, prices[m]?.currency || fx.base, ocur)}</b>`
       : `<span class="muted">Set the ${esc(m)} price in Pricing.</span>`;
   };
   paintMonths(); paintQuote();
@@ -293,7 +295,7 @@ export async function renderBusiness(root, org, tab = '') {
   root.querySelectorAll('[data-rmdisc]').forEach((b) => onHold(b, async () => { await rpc('dev_remove_discount', { p_id: b.dataset.rmdisc }); toast('Removed.'); again(); }, { ms: 1100 }));
   onHold(root.querySelector('#pay-save'), async () => {
     const r = await rpc('dev_record_payment', { p_org: org, p: { amount: root.querySelector('#pay-amt').value, period_months: root.querySelector('#pay-mon').value,
-      reference: root.querySelector('#pay-ref').value, note: root.querySelector('#pay-note').value, currency: prices[sub.mode]?.currency || 'KES' } });
+      reference: root.querySelector('#pay-ref').value, note: root.querySelector('#pay-note').value, currency: ocur } });
     toast(`Paid until ${fmtDate(r.period_to)}.`); again();
   });
   onHold(root.querySelector('#free-save'), async () => {
@@ -312,7 +314,7 @@ export async function renderBusiness(root, org, tab = '') {
     try {
       const { data, error } = await supabase.functions.invoke('paystack-checkout', { body: { action: 'init', organization_id: org, months: Number(root.querySelector('#lk-mon').value) } });
       if (error || data?.error) throw new Error(data?.error || error.message || 'Could not create the link.');
-      root.querySelector('#lk-out').innerHTML = `<div class="calc" style="margin-top:12px"><b>${fmtMoney(data.amount, data.currency)}</b><div class="copy-row" style="margin-top:8px"><code>${esc(data.url)}</code>
+      root.querySelector('#lk-out').innerHTML = `<div class="calc" style="margin-top:12px"><b>${esc(fmt(data.amount, data.currency))}</b>${data.charge_currency && data.charge_currency !== data.currency ? `<div class="muted">Card payment is taken as ${esc(fmt(data.charge_amount, data.charge_currency))}</div>` : ''}<div class="copy-row" style="margin-top:8px"><code>${esc(data.url)}</code>
         <button type="button" class="btn small" data-copy="${esc(data.url)}" aria-label="Copy">${icon('copy', 16)}</button></div></div>`;
       root.querySelector('#lk-out [data-copy]').onclick = (ev) => copyText(ev.currentTarget.dataset.copy);
     } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }

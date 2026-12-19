@@ -1,6 +1,7 @@
 // Overview: what needs attention first, numbers second, charts last.
 import { supabase } from '../supabase.js';
 import { state } from '../state.js';
+import { localizeAnalytics } from '../fx.js';
 import { esc, stateBadge, fmtDate, fmtMoney, icon, emptyState, daysUntil, dayPhrase, sparkline, trend, countUp } from '../ui.js';
 
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -34,7 +35,7 @@ export async function renderOverview(root) {
   const today = new Date(), ago = new Date(today); ago.setDate(ago.getDate() - 179);
   const [ov, list, an] = await Promise.all([
     supabase.rpc('dev_overview'), supabase.rpc('dev_list_businesses'),
-    supabase.rpc('dev_analytics', { p_from: ymd(ago), p_to: ymd(today), p_mode: state.mode }).then((r) => r, () => ({ error: true })),
+    supabase.rpc('dev_analytics', { p_from: ymd(ago), p_to: ymd(today), p_mode: state.mode }).then((r) => { if (r.data) localizeAnalytics(r.data); return r; }, () => ({ error: true })),
   ]);
   if (ov.error) throw new Error(ov.error.message);
   if (list.error) throw new Error(list.error.message);

@@ -7,7 +7,7 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 export const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-');
 export const fmtDateTime = (d) => (d ? new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-');
-export const fmtMoney = (n, cur = 'KES') => (n == null || n === '' ? '-' : `${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`);
+export const fmtMoney = (n, cur = 'KES') => { if (n == null || n === '') return '-'; const d = ['TZS', 'UGX', 'RWF', 'JPY'].includes(String(cur).toUpperCase()) ? 0 : 2; return `${Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })} ${cur}`; };
 export const toInputDate = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '');
 export const fromInputDate = (v, endOfDay = true) => (v ? new Date(`${v}T${endOfDay ? '23:59:59' : '00:00:00'}+03:00`).toISOString() : null);
 
