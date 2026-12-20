@@ -4,7 +4,7 @@ import { supabase } from '../supabase.js';
 import { fx, orgCurrency, convert, round } from '../fx.js';
 import { state } from '../state.js';
 import { CONFIG } from '../config.js';
-import { esc, toast, onHold, holdLabel, icon, copyText, fmtMoney, fmtDate, toInputDate, fromInputDate, quote, emptyState, SOURCES } from '../ui.js';
+import { emailMonthly, esc, toast, onHold, holdLabel, icon, copyText, fmtMoney, fmtDate, toInputDate, fromInputDate, quote, emptyState, SOURCES } from '../ui.js';
 import { renderChecklist, loadSteps } from './checklist.js';
 
 const STEPS = [['Business', 'store'], ['Plan', 'tag'], ['Devices', 'smartphone'], ['Payment', 'banknote'], ['Go live', 'shield-check']];
@@ -36,11 +36,13 @@ export async function renderOnboard(root, orgFromHash = '') {
   if (sub && !wiz.plan) {                      // already has a plan: start from what it has and go straight to the checklist
     const type = sub.source === 'complimentary' ? 'complimentary' : sub.source === 'cash' ? 'cash' : 'trial';
     wiz.plan = { type, devices: sub.devices_allowed, months: sub.period_months || 1, discount: sub.discount_percent || 0, own: sub.price_per_device_month ?? '',
-      trialDays: Number(ctx.settings.default_trial_days ?? 14), until: toInputDate(sub.current_period_end) };
+      trialDays: Number(ctx.settings.default_trial_days ?? 14), until: toInputDate(sub.current_period_end),
+      email: { enabled: d.addons?.email_enabled !== false, own: d.addons?.email_price_month ?? '' } };
     if (wiz.step < 4) wiz.step = 4;
     wiz.max = 4;
   }
-  if (!wiz.plan) wiz.plan = { type: 'trial', devices: 1, months: ctx.periods[0]?.months || 1, discount: 0, own: '', trialDays: Number(ctx.settings.default_trial_days ?? 14), until: toInputDate(new Date(Date.now() + 90 * 86400e3)) };
+  if (!wiz.plan) wiz.plan = { type: 'trial', devices: 1, months: ctx.periods[0]?.months || 1, discount: 0, own: '', trialDays: Number(ctx.settings.default_trial_days ?? 14), until: toInputDate(new Date(Date.now() + 90 * 86400e3)),
+    email: { enabled: d.addons?.email_enabled !== false, own: d.addons?.email_price_month ?? '' } };
   ctx.name = d.shops[0]?.name || 'Business';
   ctx.baseCur = ctx.price?.currency || fx.base;      // prices are saved in the base currency
   ctx.cur = orgCurrency(wiz.org);                     // a Tanzanian business sees and pays TZS
@@ -54,7 +56,8 @@ function summaryRows(ctx, draft = {}) {
   const p = { ...(wiz.plan || {}), ...draft };
   const months = Number(p.months || 1);
   const q = ctx && p.type !== 'complimentary' ? quote({ pricePerDevice: p.own !== '' && p.own != null ? Number(p.own) : ctx.price?.price_per_device_month, devices: Number(p.devices), months,
-    periodDiscount: ctx.periods.find((x) => x.months === months)?.discount_percent || 0, clientDiscount: Number(p.discount || 0) }) : null;
+    periodDiscount: ctx.periods.find((x) => x.months === months)?.discount_percent || 0, clientDiscount: Number(p.discount || 0),
+    addonMonthly: emailMonthly({ enabled: p.email?.enabled !== false, own: p.email?.own ?? '', list: ctx.price?.email_addon_price_month }) }) : null;
   const local = q ? convert(q.total, ctx.baseCur, ctx.cur) : null;
   wiz.quoteTotal = !q ? null : local == null ? Number(q.total.toFixed(2)) : round(local, ctx.cur);
   const ends = p.type === 'trial' ? `Trial, ${p.trialDays} days` : p.type === 'complimentary' ? (p.until ? fmtDate(fromInputDate(p.until)) : '-') : 'After payment';
@@ -62,6 +65,7 @@ function summaryRows(ctx, draft = {}) {
     ['Business', ctx.name], ['Start', START[p.type]?.[0] || '-'], ['Devices', String(p.devices || '-')],
     ['Period', `${months} month${months === 1 ? '' : 's'}`],
     ['Price', p.type === 'complimentary' ? 'Free' : q ? fmtMoney(wiz.quoteTotal, ctx.cur) : 'Set the price'], ['Ends', ends],
+    ['Email add-on', p.email?.enabled === false ? 'Off' : 'On'],
   ];
 }
 const kvs = (rows) => rows.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('');
@@ -163,13 +167,19 @@ function devicesStep(root, ctx, go) {
         <label class="grow">Client discount %<input type="number" id="w-disc" min="0" max="100" step="0.5" value="${p.discount}" /></label>
         <label class="grow">Own price per device<input type="number" id="w-own" min="0" step="0.01" value="${esc(p.own)}" placeholder="List price" /></label>
       </div>
+      <div class="row gap">
+        <label class="check grow" style="align-self:end"><input type="checkbox" id="w-email" ${p.email?.enabled === false ? '' : 'checked'} /> Email add-on</label>
+        <label class="grow">Own email price / month<input type="number" id="w-email-own" min="0" step="0.01" value="${esc(p.email?.own ?? '')}" placeholder="${price?.email_addon_price_month != null ? `List price (${esc(price.email_addon_price_month)})` : 'List price: free'}" /></label>
+      </div>
+      <p class="hint">Off removes email receipts, notifications and email fields from this business.</p>
       <div class="calc" id="w-quote"></div>`,
     foot: `<button type="button" class="btn" id="back">${icon('arrow-left', 16)}Back</button><span class="spacer"></span><button type="button" class="btn primary" id="w-save" ${ro ? 'disabled' : ''}>${holdLabel('save', 'Hold to save and continue')}</button>`,
     canGo: go });
   const $ = (s) => root.querySelector(s);
   $('#w-mon').value = String(p.months);
   $('#back').onclick = () => go(1);
-  const read = () => ({ devices: Number($('#w-dev').value), months: Number($('#w-mon').value), discount: Number($('#w-disc').value || 0), own: $('#w-own').value });
+  const read = () => ({ devices: Number($('#w-dev').value), months: Number($('#w-mon').value), discount: Number($('#w-disc').value || 0), own: $('#w-own').value,
+    email: { enabled: $('#w-email').checked, own: $('#w-email-own').value } });
   const paint = () => {
     Object.assign(p, read());
     paintSummary(root, ctx, p);
@@ -180,7 +190,7 @@ function devicesStep(root, ctx, go) {
   root.querySelector('.wiz-body').addEventListener('change', paint);
   paint();
   onHold($('#w-save'), async () => {
-    const { devices, months, discount, own } = read();
+    const { devices, months, discount, own, email } = read();
     if (!(devices >= 1)) throw new Error('Devices must be at least 1.');
     const base = { mode: state.mode, devices_allowed: devices, period_months: months, discount_percent: discount, price_per_device_month: own === '' ? null : Number(own) };
     let payload;
@@ -195,7 +205,10 @@ function devicesStep(root, ctx, go) {
     }
     const { error } = await supabase.rpc('dev_save_subscription', { p_org: wiz.org, p: payload });
     if (error) throw new Error(error.message);
-    Object.assign(p, { devices, months, discount, own });
+    if (email.own !== '' && !(Number(email.own) >= 0)) throw new Error('The email price must be 0 or more.');
+    const em = await supabase.rpc('dev_set_addons', { p_org: wiz.org, p: { email_enabled: email.enabled, email_price_month: email.own === '' ? null : Number(email.own) } });
+    if (em.error) throw new Error(`Plan saved, but the email add-on was not: ${em.error.message}`);
+    Object.assign(p, { devices, months, discount, own, email });
     toast('Plan saved.');
     go(p.type === 'cash' ? 3 : 4);
   });

@@ -69,13 +69,17 @@ export async function withBusy(btn, label, fn) {
   finally { btn.disabled = false; btn.textContent = old; }
 }
 
+// monthly price of the email add-on for a business: 0 when it is switched off, its own price if it has one, else the list price
+export const emailMonthly = ({ enabled = true, own = '', list = null } = {}) => (enabled === false ? 0 : (own !== '' && own != null ? Number(own) : Number(list || 0)));
+
 // price for a number of devices and months: list price, minus the period discount, minus the client's own discount
-export function quote({ pricePerDevice, devices, months, periodDiscount = 0, clientDiscount = 0 }) {
+// The email add-on is a flat price per business per month (not per device). It is added before the discounts, like the server does.
+export function quote({ pricePerDevice, devices, months, periodDiscount = 0, clientDiscount = 0, addonMonthly = 0 }) {
   if (pricePerDevice == null || pricePerDevice === '' || !(devices > 0) || !(months > 0)) return null;
-  const base = Number(pricePerDevice) * devices * months;
+  const base = (Number(pricePerDevice) * devices + Number(addonMonthly || 0)) * months;
   const afterPeriod = base * (1 - Number(periodDiscount || 0) / 100);
   const total = afterPeriod * (1 - Number(clientDiscount || 0) / 100);
-  return { base, afterPeriod, total, periodDiscount: Number(periodDiscount || 0), clientDiscount: Number(clientDiscount || 0) };
+  return { base, afterPeriod, total, addon: Number(addonMonthly || 0) * months, periodDiscount: Number(periodDiscount || 0), clientDiscount: Number(clientDiscount || 0) };
 }
 
 // Hold-to-confirm button: the button fills while it is held and the action runs when it is full.

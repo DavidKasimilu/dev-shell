@@ -5,7 +5,7 @@ import { state } from '../state.js';
 import { renderChecklist, loadSteps } from './checklist.js';
 import { mountDateRange } from '../components/controls.js';
 import { getAudit, auditForOrg, humanAction } from '../data.js';
-import { esc, toast, onHold, holdLabel, icon, copyText, confirmDialog, stateBadge, badge, emptyState, daysUntil, dayPhrase, relTime, fmtDate, fmtDateTime, fmtMoney, toInputDate, fromInputDate, quote, SOURCES } from '../ui.js';
+import { emailMonthly, esc, toast, onHold, holdLabel, icon, copyText, confirmDialog, stateBadge, badge, emptyState, daysUntil, dayPhrase, relTime, fmtDate, fmtDateTime, fmtMoney, toInputDate, fromInputDate, quote, SOURCES } from '../ui.js';
 
 const PAY_STATUS = { paid: ['Paid', 'ok', 'circle-check'], pending: ['Pending', 'warn', 'clock'], failed: ['Failed', 'bad', 'circle-alert'], refunded: ['Refunded', 'muted', 'rotate-ccw'] };
 const TABS = [['overview', 'Overview'], ['subscription', 'Subscription'], ['devices', 'Devices'], ['payments', 'Payments'], ['people', 'People'], ['activity', 'Activity']];
@@ -30,12 +30,17 @@ export async function renderBusiness(root, org, tab = '') {
   const name = d.shops[0]?.name || 'Business';
   const val = (k, def = '') => esc(sub?.[k] ?? def);
   const inUse = d.seats.filter((s) => !s.revoked_at).length;
+  // Email add-on: on for every business until a developer switches it off. Price = this business's own, else the list price.
+  const addons = d.addons || { email_enabled: true, email_price_month: null };
+  const emailList = prices[sub?.mode || mode]?.email_addon_price_month ?? null;
+  const emailState = { enabled: addons.email_enabled !== false, own: addons.email_price_month ?? '' };
+  const emailNow = () => emailMonthly({ enabled: emailState.enabled, own: emailState.own, list: emailList });
 
   let current = TABS.some(([k]) => k === tab) ? tab : 'overview';
   const cur = prices[sub?.mode || mode]?.currency || fx.base;   // prices are saved in the base currency
   const ocur = orgCurrency(org);                                  // what this business pays in (TZS for Tanzania)
   const q = sub ? quote({ pricePerDevice: sub.price_per_device_month ?? prices[sub.mode]?.price_per_device_month, devices: sub.devices_allowed, months: sub.period_months || 1,
-    periodDiscount: periods.find((p) => p.mode === sub.mode && p.months === (sub.period_months || 1))?.discount_percent || 0, clientDiscount: sub.discount_percent || 0 }) : null;
+    periodDiscount: periods.find((p) => p.mode === sub.mode && p.months === (sub.period_months || 1))?.discount_percent || 0, clientDiscount: sub.discount_percent || 0, addonMonthly: emailNow() }) : null;
   const st = d.state?.state || 'none';
   const endsLabel = st === 'trial' ? 'Trial ends' : 'Paid until';
   const left = daysUntil(d.state?.ends_at);
@@ -63,6 +68,7 @@ export async function renderBusiness(root, org, tab = '') {
           <div class="chips">
             <span class="chip">${icon('smartphone', 16)}${inUse}${sub ? ` / ${sub.devices_allowed}` : ''} devices</span>
             ${d.state?.ends_at ? `<span class="chip">${icon('calendar', 16)}${endsLabel} ${fmtDate(d.state.ends_at)}</span>` : ''}
+            <span class="chip" title="Email add-on">${icon('mail', 16)}Email ${emailState.enabled ? 'on' : 'off'}</span>
             <span class="chip">${icon('store', 16)}${d.shops.length} shop${d.shops.length === 1 ? '' : 's'} &middot; ${d.staff} people</span>
           </div>
         </div>
@@ -93,6 +99,7 @@ export async function renderBusiness(root, org, tab = '') {
           ${sub ? `<div class="kv"><span>Paid via</span><span>${esc(SOURCES[sub.source] || sub.source)}</span></div>
             <div class="kv"><span>Mode</span><span>${esc(sub.mode)}</span></div>
             <div class="kv"><span>Billing period</span><span>${sub.period_months || 1} month${(sub.period_months || 1) === 1 ? '' : 's'}</span></div>
+            <div class="kv"><span>Email add-on</span><span>${emailState.enabled ? `On${emailNow() ? ` &middot; ${show(emailNow(), cur, ocur)} / mo` : ' &middot; free'}` : 'Off'}</span></div>
             <div class="kv"><span>Client discount</span><span>${sub.discount_percent ? `${esc(sub.discount_percent)}%` : 'None'}</span></div>
             <div class="kv"><span>Extra discounts</span><span>${(d.discounts || []).length}</span></div>
             ${sub.notes ? `<div class="kv"><span>Notes</span><span>${esc(sub.notes)}</span></div>` : ''}`
@@ -131,6 +138,12 @@ export async function renderBusiness(root, org, tab = '') {
             <button class="btn" type="button" id="start-trial" ${dis}>${icon('clock', 16)}${esc(settings.default_trial_days ?? 14)}-day trial</button></div>
         </form>
         <div>
+          <section class="card" id="email-card"><h2>Email add-on</h2>
+            <label class="check"><input type="checkbox" id="em-on" ${emailState.enabled ? 'checked' : ''} ${dis} /> Email is on for this business</label>
+            <label>Own price per month (${esc(cur)})<input type="number" id="em-price" min="0" step="0.01" value="${esc(emailState.own)}" placeholder="List price${emailList != null ? ` (${esc(emailList)})` : ': free'}" ${dis} /></label>
+            <p class="hint" style="margin:0 0 12px">Off removes every email feature from this business's POS and Back Office: receipt emails, email notifications and the customer and supplier email fields. Staff sign-in emails are not affected.</p>
+            <button class="btn" id="em-save" type="button" ${dis}>${holdLabel('save', 'Hold to save')}</button>
+          </section>
           <section class="card"><h2>Free days</h2>
             ${sub ? `<div class="row gap"><label class="grow">Days<input type="number" id="free-days" min="1" max="3650" value="30" ${dis} /></label>
               <label class="grow">Reason<input type="text" id="free-why" ${dis} /></label></div>
@@ -257,12 +270,21 @@ export async function renderBusiness(root, org, tab = '') {
   const paintQuote = () => {
     const m = form.mode.value, months = Number(form.period_months.value || 1), own = form.price_per_device_month.value, list = prices[m]?.price_per_device_month;
     const q = quote({ pricePerDevice: own !== '' ? Number(own) : list, devices: Number(form.devices_allowed.value), months,
-      periodDiscount: periods.find((p) => p.mode === m && p.months === months)?.discount_percent || 0, clientDiscount: Number(form.discount_percent.value) });
+      periodDiscount: periods.find((p) => p.mode === m && p.months === months)?.discount_percent || 0, clientDiscount: Number(form.discount_percent.value), addonMonthly: emailNow() });
     root.querySelector('#quote').innerHTML = q
-      ? `${months} month${months === 1 ? '' : 's'}: ${show(q.base, prices[m]?.currency || fx.base, ocur)} &minus; ${q.periodDiscount}%${q.clientDiscount ? ` &minus; ${q.clientDiscount}%` : ''} = <b>${show(q.total, prices[m]?.currency || fx.base, ocur)}</b>`
+      ? `${months} month${months === 1 ? '' : 's'}${q.addon ? ' (with email)' : ''}: ${show(q.base, prices[m]?.currency || fx.base, ocur)} &minus; ${q.periodDiscount}%${q.clientDiscount ? ` &minus; ${q.clientDiscount}%` : ''} = <b>${show(q.total, prices[m]?.currency || fx.base, ocur)}</b>`
       : `<span class="muted">Set the ${esc(m)} price in Pricing.</span>`;
   };
   paintMonths(); paintQuote();
+  const emailForm = root.querySelector('#email-card');
+  emailForm.addEventListener('input', () => { emailState.enabled = root.querySelector('#em-on').checked; emailState.own = root.querySelector('#em-price').value; paintQuote(); });
+  onHold(root.querySelector('#em-save'), async () => {
+    const own = root.querySelector('#em-price').value;
+    if (own !== '' && !(Number(own) >= 0)) throw new Error('The price must be 0 or more.');
+    if (!root.querySelector('#em-on').checked && !(await confirmDialog('Email receipts, email notifications and the email fields disappear for this business.', { title: 'Turn email off?', okLabel: 'Turn off', danger: true }))) return;
+    await rpc('dev_set_addons', { p_org: org, p: { email_enabled: root.querySelector('#em-on').checked, email_price_month: own === '' ? null : Number(own) } });
+    toast('Saved.'); again();
+  });
   form.addEventListener('input', paintQuote);
   form.mode.addEventListener('change', () => { paintMonths(); paintQuote(); });
   root.querySelector('#start-trial').onclick = () => {

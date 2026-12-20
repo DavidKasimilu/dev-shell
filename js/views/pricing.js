@@ -2,7 +2,7 @@
 import { supabase } from '../supabase.js';
 import { state } from '../state.js';
 import { CONFIG } from '../config.js';
-import { esc, toast, onHold, holdLabel, icon, fmtMoney, quote } from '../ui.js';
+import { esc, toast, onHold, holdLabel, icon, fmtMoney, quote, emailMonthly } from '../ui.js';
 import { fx, show, hasRate } from '../fx.js';
 
 const RULES = [
@@ -38,6 +38,13 @@ export async function renderPricing(root) {
         <button class="btn" id="save-price" ${dis}>${holdLabel('save', 'Hold to save')}</button>
       </section>
       <section class="card">
+        <h2>Email add-on <span class="badge ${mode === 'test' ? 'warn' : 'ok'}">${mode.toUpperCase()}</span></h2>
+        <label>Per business, per month (${esc(fx.base)})<input type="number" min="0" step="0.01" id="email-price" value="${price.email_addon_price_month ?? ''}" placeholder="Free" ${dis} /></label>
+        <p class="muted" id="email-conv" style="margin:0 0 12px"></p>
+        <p class="hint" style="margin:0 0 12px">Added to every business that has email switched on. A business can have its own email price on its Subscription tab. Leave empty to include email free.</p>
+        <button class="btn" id="save-email-price" ${dis}>${holdLabel('save', 'Hold to save')}</button>
+      </section>
+      <section class="card">
         <h2>Rules</h2>
         ${RULES.map(([k, label, hint, min, max]) => `<label>${esc(label)}<input type="number" data-rule="${k}" min="${min}" max="${max}" value="${esc(settings[k] ?? '')}" ${dis} /></label>`).join('')}
         <label class="check"><input type="checkbox" id="ro-after" ${settings.read_only_after_grace === false ? '' : 'checked'} ${dis} /> Pause sales after grace</label>
@@ -54,6 +61,7 @@ export async function renderPricing(root) {
       <h2>Calculator</h2>
       <div class="row gap"><label class="grow">Devices<input type="number" id="c-dev" min="1" value="2" /></label><label class="grow">Months<select id="c-mon"></select></label>
         <label class="grow">Client discount %<input type="number" id="c-disc" min="0" max="100" value="0" /></label></div>
+      <label class="check"><input type="checkbox" id="c-email" checked /> Email add-on</label>
       <div id="c-out" class="calc"></div>
     </section>`;
 
@@ -63,6 +71,7 @@ export async function renderPricing(root) {
   const others = () => [...new Set([fx.mine, 'TZS', 'USD'])].filter((c) => c !== fx.base && hasRate(c));
   const alt = (n) => others().map((c) => show(n, fx.base, c)).join(' &middot; ');
   const ppd = () => ($('#ppd').value === '' ? null : Number($('#ppd').value));
+  const emailList = () => ($('#email-price').value === '' ? null : Number($('#email-price').value));
 
   function paintPeriods() {
     $('#period-rows').innerHTML = periods.map((p, i) => {
@@ -77,14 +86,20 @@ export async function renderPricing(root) {
   function calc() {
     const months = Number($('#c-mon').value || 1);
     const p = periods.find((x) => x.months === months);
-    const q = quote({ pricePerDevice: ppd(), devices: Number($('#c-dev').value), months, periodDiscount: p?.discount_percent || 0, clientDiscount: Number($('#c-disc').value) });
+    const q = quote({ pricePerDevice: ppd(), devices: Number($('#c-dev').value), months, periodDiscount: p?.discount_percent || 0, clientDiscount: Number($('#c-disc').value),
+      addonMonthly: $('#c-email').checked ? emailMonthly({ list: emailList() }) : 0 });
     $('#c-out').innerHTML = q ? `${fmtMoney(q.base, cur())} &minus; ${q.periodDiscount}% = <b>${fmtMoney(q.total, cur())}</b><div class="muted" style="margin-top:6px">${alt(q.total)}</div>`
       : '<span class="muted">Set the price first.</span>';
   }
-  const paintConv = () => { const v = ppd(); $('#conv').innerHTML = v == null || !others().length ? '' : `Per device, per month: ${alt(v)}`; };
+  const paintConv = () => {
+    const v = ppd(); $('#conv').innerHTML = v == null || !others().length ? '' : `Per device, per month: ${alt(v)}`;
+    const e = emailList(); $('#email-conv').innerHTML = e == null || !others().length ? '' : `Email, per month: ${alt(e)}`;
+  };
   paintPeriods(); paintConv();
   $('#ppd').addEventListener('input', paintConv);
-  ['#ppd', '#c-dev', '#c-mon', '#c-disc'].forEach((s) => { $(s).addEventListener('input', paintPeriods); });
+  $('#email-price').addEventListener('input', paintConv);
+  ['#ppd', '#c-dev', '#c-mon', '#c-disc', '#email-price'].forEach((s) => { $(s).addEventListener('input', paintPeriods); });
+  $('#c-email').addEventListener('change', calc);
   $('#period-rows').addEventListener('input', (e) => {
     const t = e.target; if (t.dataset.i == null) return;
     const p = periods[Number(t.dataset.i)];
@@ -108,6 +123,14 @@ export async function renderPricing(root) {
     if (v != null && !(v >= 0)) throw new Error('The price must be 0 or more.');
     const { error } = await supabase.from('platform_pricing').upsert({ mode, price_per_device_month: v, currency: cur(), updated_at: new Date().toISOString() }, { onConflict: 'mode' });
     if (error) throw new Error(error.message);
+    toast('Saved.');
+  });
+
+  onHold($('#save-email-price'), async () => {
+    const v = emailList();
+    if (v != null && !(v >= 0)) throw new Error('The price must be 0 or more.');
+    const { error } = await supabase.from('platform_pricing').upsert({ mode, email_addon_price_month: v, currency: cur(), updated_at: new Date().toISOString() }, { onConflict: 'mode' });
+    if (error) throw new Error(/email_addon_price_month/.test(error.message) ? 'Run 20261230_email_addon_and_payment_methods.sql in Supabase first.' : error.message);
     toast('Saved.');
   });
 
