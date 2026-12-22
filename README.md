@@ -51,3 +51,9 @@ How money flows: the server works out the price (never the browser) and creates 
 - **Data tab** on every business: save a snapshot (stored privately), download an export (.zip, one .ndjson file per table), and archive or restore the business.
 - **Archive** blocks logins, signs out devices and cancels the plan. It deletes nothing. The data is kept for 60 days by default (7 days minimum); change it per business. Archived businesses are listed under Businesses, Archived.
 - Needs: migrations 20261231, 20261232, 20261233 and `supabase functions deploy business-snapshot --no-verify-jwt`.
+
+## Import (0.08.0, Phase 2)
+- Business, Data tab, **Import data**. Pick the shop and what to bring in (categories, suppliers, products, customers), upload a CSV, match the columns, check it, then commit.
+- The check lists every problem with its row number. Nothing is added until the commit, which saves a snapshot first and adds everything in one step.
+- **Past imports** on the same page: undo a committed import (only while nothing uses its rows) or discard one that was never committed.
+- Needs migration 20261234. Opening stock and staff logins are not part of this version.

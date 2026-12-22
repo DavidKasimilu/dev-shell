@@ -10,6 +10,7 @@ import { renderLogin, renderForcePin } from './views/auth.js';
 import { renderOverview } from './views/overview.js';
 import { renderBusinesses } from './views/businesses.js';
 import { renderDataMap } from './views/datamap.js';
+import { renderImport } from './views/import.js';
 import { renderBusiness } from './views/business.js';
 import { renderPricing } from './views/pricing.js';
 import { renderAudit } from './views/audit.js';
@@ -220,15 +221,17 @@ async function route() {
   const view = $('#view');
   if (!view) return;
   const isBiz = hash.startsWith('#/business/');
-  const entry = isBiz ? NAV.find((n) => n[0] === '#/businesses') : (NAV.find(([href]) => hash.startsWith(href)) || NAV[0]);
+  const isImp = hash.startsWith('#/import');
+  const entry = isBiz || isImp ? NAV.find((n) => n[0] === '#/businesses') : (NAV.find(([href]) => hash.startsWith(href)) || NAV[0]);
   $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === entry[0]));
   $('#crumb-section').textContent = isBiz ? 'Businesses' : '';
-  $('#crumb-title').textContent = isBiz ? 'Business' : entry[1];
+  $('#crumb-title').textContent = isBiz ? 'Business' : isImp ? 'Import data' : entry[1];
   view.scrollTop = 0;
   view.classList.remove('enter');
   view.innerHTML = skeleton();
   try {
     if (isBiz) { const [org, tab, action] = hash.slice('#/business/'.length).split('/'); await renderBusiness(view, decodeURIComponent(org), tab || '', action || ''); }
+    else if (isImp) await renderImport(view, decodeURIComponent(hash.split('/')[2] || ''));
     else await entry[2](view, decodeURIComponent(hash.split('/')[2] || ''));
   } catch (e) {
     console.error(e);

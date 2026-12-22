@@ -595,7 +595,9 @@ export async function renderBusiness(root, org, tab = '', action = '') {
         <div class="biz-actions"><button class="btn primary" type="button" id="sn-new" ${dis || dov.map_unclassified ? 'disabled' : ''}>${icon('save', 16)}Save a snapshot</button>
           <button class="btn" type="button" id="sn-exp" ${dis || dov.map_unclassified ? 'disabled' : ''}>${icon('download', 16)}Download export (.zip)</button></div>
         <div class="table-wrap" style="margin-top:var(--sp-4)"><table class="stack"><thead><tr><th>Saved</th><th>Type</th><th>By</th><th>Size</th><th>Kept until</th><th></th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="6" class="empty">No copies yet.</td></tr>'}</tbody></table></div>
-      </section>${archiveCard}`;
+      </section>
+      <section class="card"><h2>Bring a client's data in</h2><p class="muted">Products, suppliers, categories and customers from the client's old system, checked first and removable afterwards.</p>
+        <a class="btn" href="#/import/${encodeURIComponent(org)}">${icon('inbox', 16)}Import data</a></section>${archiveCard}`;
     dataBody.querySelector('#sn-new')?.addEventListener('click', openSave);
     dataBody.querySelector('#sn-exp')?.addEventListener('click', doExport);
     dataBody.querySelector('#ar-open')?.addEventListener('click', openArchive);
@@ -631,12 +633,12 @@ export async function renderBusiness(root, org, tab = '', action = '') {
     const suspended = sub && ['suspended', 'cancelled'].includes(sub.status);
     menu.innerHTML = item('edit', 'pencil', 'Edit business details', ro) + item('devices', 'smartphone', 'Edit devices', ro || !sub)
       + (sub ? item('status', suspended ? 'circle-check' : 'ban', suspended ? 'Reactivate' : 'Suspend', ro) : '')
-      + item('csv', 'download', 'Export payments (CSV)', !d.payments.length) + item('export', 'download', 'Export all data (.zip)', ro) + item('snaps', 'save', 'Data and snapshots') + item('id', 'copy', 'Copy business id');
+      + item('csv', 'download', 'Export payments (CSV)', !d.payments.length) + item('export', 'download', 'Export all data (.zip)', ro) + item('snaps', 'save', 'Data and snapshots') + item('import', 'inbox', 'Import data', ro) + item('id', 'copy', 'Copy business id');
     document.body.appendChild(menu);
     const off = () => { menu.remove(); document.removeEventListener('click', off, true); };
     menu.onclick = (ev) => {
       const b = ev.target.closest('[data-m]'); if (!b || b.disabled) return; ev.stopPropagation(); off();
-      ({ export: () => { selectTab('data'); doExport(); }, snaps: () => selectTab('data'), edit: openEdit, devices: openDevices, csv: exportCsv, id: () => copyText(org), status: () => openStatus(suspended ? (sub.current_period_end && sub.status !== 'trial' ? 'active' : 'trial') : 'suspended') })[b.dataset.m]();
+      ({ import: () => { window.location.hash = `#/import/${encodeURIComponent(org)}`; }, export: () => { selectTab('data'); doExport(); }, snaps: () => selectTab('data'), edit: openEdit, devices: openDevices, csv: exportCsv, id: () => copyText(org), status: () => openStatus(suspended ? (sub.current_period_end && sub.status !== 'trial' ? 'active' : 'trial') : 'suspended') })[b.dataset.m]();
     };
     menu.querySelector('button:not([disabled])')?.focus();
     setTimeout(() => document.addEventListener('click', off, true), 0);

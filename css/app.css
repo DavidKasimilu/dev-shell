@@ -709,3 +709,8 @@ details.signed-out table{margin-top:var(--sp-1)}
 .page-head{display:flex;gap:var(--sp-4);justify-content:space-between;align-items:flex-start;flex-wrap:wrap;margin-bottom:var(--sp-4)}
 .page-head h2{margin:0 0 var(--sp-1)}
 .page-head p{margin:0;max-width:62ch}
+
+/* Import (0.08.0) */
+.err-line{color:var(--bad);display:flex;gap:6px;align-items:flex-start}
+.err-line svg{flex:none;margin-top:3px}
+#im-kinds{margin:var(--sp-4) 0}
