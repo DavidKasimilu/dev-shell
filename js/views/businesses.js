@@ -4,7 +4,7 @@ import { supabase } from '../supabase.js';
 import { state } from '../state.js';
 import { esc, stateBadge, fmtDate, SOURCES, icon, emptyState, daysUntil, dayPhrase, copyText, onHold, holdLabel, toast, getDensity, setDensity } from '../ui.js';
 import { mountDateRange } from '../components/controls.js';
-import { getBusinesses, forgetBusinesses } from '../data.js';
+import { getBusinesses, getArchivedBusinesses, forgetBusinesses } from '../data.js';
 
 const enc = encodeURIComponent;
 const VIEWS_KEY = 'dd-views';
@@ -28,8 +28,22 @@ function modal(html) {
   return { el: wrap, close };
 }
 
+// Archived businesses: hidden from every other list; the data is kept until the date shown.
+async function renderArchived(root) {
+  const list = (await getArchivedBusinesses(true)).sort((a, b) => new Date(b.archive.archived_at) - new Date(a.archive.archived_at));
+  root.innerHTML = `<div class="toolbar"><a class="btn small" href="#/businesses">${icon('arrow-left', 16)}All businesses</a><span class="count">${list.length} archived</span></div>
+    <p class="muted">These clients have left. Their logins are blocked and their data is kept until the date shown. Nothing is deleted automatically.</p>
+    <div class="table-wrap"><table class="stack"><thead><tr><th>Business</th><th>Archived</th><th>Reason</th><th>Kept until</th><th></th></tr></thead><tbody>${list.map((b) => {
+      const left = daysUntil(b.archive.delete_after);
+      return `<tr><td data-l="Business"><b>${esc(b.name || 'Unnamed')}</b><br><small class="muted">${esc(b.owner_email || '')}</small></td><td data-l="Archived">${fmtDate(b.archive.archived_at)}</td>
+        <td data-l="Reason">${esc(b.archive.reason || '-')}</td><td data-l="Kept until">${fmtDate(b.archive.delete_after)}<br><small class="muted">${left != null && left >= 0 ? dayPhrase(left) : 'date passed'}</small></td>
+        <td data-l=""><a class="btn small" href="#/business/${enc(b.organization_id)}/data">Open</a></td></tr>`; }).join('') || `<tr><td colspan="5">${emptyState({ icon: 'inbox', title: 'No archived businesses', text: 'Archive a business from its Data tab when a client leaves.' })}</td></tr>`}</tbody></table></div>`;
+}
+
 export async function renderBusinesses(root, preset = '') {
+  if (preset === 'archived') return renderArchived(root);
   const all = await getBusinesses(true);
+  const nArch = (await getArchivedBusinesses()).length;
   const canWrite = state.canWrite();
   let chip = preset === 'ending' || STATE_KEYS.includes(preset) ? preset : '';
   let views = loadViews();
@@ -37,6 +51,7 @@ export async function renderBusinesses(root, preset = '') {
   const sel = new Set();
   root.innerHTML = `
     <div class="fchips" id="chips" role="group" aria-label="Saved filters"></div>
+    ${nArch ? `<p style="margin:0 0 var(--sp-2)"><a href="#/businesses/archived">${icon('lock', 14)} Archived (${nArch})</a></p>` : ''}
     <div class="toolbar">
       <div class="search grow-s">${icon('search', 18)}<input type="search" id="q" placeholder="Search name, owner or email" aria-label="Search" /></div>
       <select id="st" aria-label="State"><option value="">All states</option><option value="none">Not set up</option><option value="trial">Trial</option><option value="active">Active</option>

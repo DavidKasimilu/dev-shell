@@ -9,6 +9,7 @@ import { autoEnhance } from './components/controls.js';
 import { renderLogin, renderForcePin } from './views/auth.js';
 import { renderOverview } from './views/overview.js';
 import { renderBusinesses } from './views/businesses.js';
+import { renderDataMap } from './views/datamap.js';
 import { renderBusiness } from './views/business.js';
 import { renderPricing } from './views/pricing.js';
 import { renderAudit } from './views/audit.js';
@@ -31,6 +32,7 @@ const GROUPS = [
     ['#/pricing', 'Pricing & rules', renderPricing, 'tag'],
   ]],
   ['System', [
+    ['#/data-map', 'Data map', renderDataMap, 'rows-3'],
     ['#/audit', 'Audit log', renderAudit, 'scroll-text'],
     ['#/terminal', 'Terminal', renderTerminal, 'terminal'],
     ['#/settings', 'Settings', renderSettings, 'settings'],

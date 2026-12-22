@@ -8,6 +8,13 @@ const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 const monthName = (s) => new Date(`${s}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'short' });
 const enc = encodeURIComponent;
 
+// archived businesses whose keep-until date has passed: a reminder to decide (nothing is deleted automatically)
+export function archiveItems(all) {
+  return (all || []).filter((b) => b.archive && daysUntil(b.archive.delete_after) != null && daysUntil(b.archive.delete_after) <= 0).map((b) => ({
+    rank: 5, tone: 'warn', ic: 'lock', name: b.name || 'Unnamed', href: `#/business/${enc(b.organization_id)}/data`, key: b.organization_id,
+    sub: `Archive kept until ${fmtDate(b.archive.delete_after)}. Restore it, or extend the time.`, act: ['Open', `#/business/${enc(b.organization_id)}/data`], n: 0 }));
+}
+
 // one entry per thing that needs doing, most urgent first
 export function attentionItems(rows, analytics) {
   const items = [];
@@ -41,9 +48,9 @@ export async function renderOverview(root) {
   if (list.error) throw new Error(list.error.message);
   const o = ov.data || {};
   const a = an.error ? null : an.data;           // money figures are a bonus: the page still works without them
-  const rows = (list.data || []).filter((b) => !b.subscription || b.subscription.mode === state.mode);
+  const rows = (list.data || []).filter((b) => !b.archive && (!b.subscription || b.subscription.mode === state.mode));
   const by = o.by_state || {};
-  const items = attentionItems(rows, a);
+  const items = [...attentionItems(rows, a), ...archiveItems(list.data)];
   const ending = rows.filter((b) => ['trial', 'active'].includes(b.state?.state) && b.state?.ends_at && daysUntil(b.state.ends_at) <= 7 && daysUntil(b.state.ends_at) >= 0);
   const trialsEnding = ending.filter((b) => b.state.state === 'trial').length;
   const monthly = (a?.monthly || []).slice(-6);

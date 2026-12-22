@@ -4,11 +4,12 @@ import { fx, orgCurrency, show, mine as inMine, fmt, convert, round } from '../f
 import { state } from '../state.js';
 import { renderChecklist, loadSteps } from './checklist.js';
 import { mountDateRange } from '../components/controls.js';
+import { saveSnapshot, exportZip, downloadStored, deleteSnapshot, keepSnapshot, saveBlob } from '../snapshots.js';
 import { getAudit, auditEvents, forgetBusinesses } from '../data.js';
 import { openModal, downloadText, emailMonthly, esc, toast, onHold, holdLabel, icon, copyText, confirmDialog, stateBadge, badge, emptyState, daysUntil, dayPhrase, relTime, fmtDate, fmtDateTime, fmtMoney, toInputDate, fromInputDate, quote, SOURCES } from '../ui.js';
 
 const PAY_STATUS = { paid: ['Paid', 'ok', 'circle-check'], pending: ['Pending', 'warn', 'clock'], failed: ['Failed', 'bad', 'circle-alert'], refunded: ['Refunded', 'muted', 'rotate-ccw'] };
-const TABS = [['overview', 'Overview'], ['subscription', 'Subscription'], ['devices', 'Devices'], ['payments', 'Payments'], ['people', 'People'], ['activity', 'Activity']];
+const TABS = [['overview', 'Overview'], ['subscription', 'Subscription'], ['devices', 'Devices'], ['payments', 'Payments'], ['people', 'People'], ['data', 'Data'], ['activity', 'Activity']];
 
 export async function renderBusiness(root, org, tab = '', action = '') {
   const mode = state.mode;
@@ -87,6 +88,7 @@ export async function renderBusiness(root, org, tab = '', action = '') {
         const n = k === 'devices' ? inUse : k === 'payments' ? d.payments.length : k === 'people' ? d.people.length : null;
         return `<button class="tab" role="tab" type="button" data-tab="${k}" id="tab-${k}" aria-controls="panel-${k}" aria-selected="${k === current}" tabindex="${k === current ? 0 : -1}">${t}${n ? `<span class="n">${n}</span>` : ''}</button>`; }).join('')}</div>
     </div>
+    <div id="arch-banner"></div>
     ${ro ? `<div class="notice warn status-line">${icon('eye', 18)}<span>Read only</span></div>` : ''}
     ${st === 'grace' ? `<div class="notice warn">Ended ${fmtDate(d.state.ends_at)}. Full use until ${fmtDate(d.state.grace_ends_at)}.</div>` : ''}
 
@@ -214,6 +216,9 @@ export async function renderBusiness(root, org, tab = '', action = '') {
         ${d.people.map((p) => `<tr><td data-l="Name">${esc(p.name || '-')}<span class="cell-sub">${esc(p.email || '')}</span></td><td data-l="Role">${esc(p.role || '')}</td></tr>`).join('') || `<tr><td colspan="2" class="empty">${emptyState({ icon: 'users', title: 'No people yet' })}</td></tr>`}</tbody></table></section>
     </section>
 
+    <section class="tab-panel" id="panel-data" role="tabpanel" aria-labelledby="tab-data" data-panel="data" hidden>
+      <div id="data-body"><div class="skeleton-line"></div></div>
+    </section>
     <section class="tab-panel" id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" data-panel="activity" hidden>
       <section class="card"><h2>Activity</h2>
         <div id="act-feed"></div>
@@ -513,6 +518,108 @@ export async function renderBusiness(root, org, tab = '', action = '') {
   };
   root.querySelector('#pay-csv').onclick = exportCsv;
 
+
+  // ---- Data: snapshots, export, archive ----
+  const dataBody = root.querySelector('#data-body');
+  let dov = null;
+  const sizeOf = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n || 0} B`);
+  const slug = (t) => String(t || 'business').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'business';
+  // runs a long job inside a small window that shows what it is doing
+  const withProgress = async (title, job) => {
+    const m = openModal(`<h3>${esc(title)}</h3><p class="muted" id="pg-t">Starting</p><div class="meter"><i id="pg-b" style="width:3%"></i></div><p class="hint">Keep this page open until it finishes.</p>`);
+    m.el.querySelector('.backdrop, .dialog'); m.el.onmousedown = null;
+    try { return await job((t, f) => { m.el.querySelector('#pg-t').textContent = t; m.el.querySelector('#pg-b').style.width = `${Math.max(3, Math.round(f * 100))}%`; }); }
+    finally { m.close(); }
+  };
+  const doSave = async (reason) => {
+    try { const snap = await withProgress('Saving a snapshot', (p) => saveSnapshot(org, reason, p)); toast(`Saved: ${snap.total_rows} rows in ${snap.tables} tables.`); return snap; }
+    catch (e) { toast(e.message, 'bad'); return null; }
+  };
+  const doExport = async () => {
+    try {
+      const { blob, manifest } = await withProgress('Preparing the export', (p) => exportZip(org, name, p));
+      saveBlob(blob, `${slug(name)}-data-${new Date().toISOString().slice(0, 10)}.zip`);
+      toast(`Exported ${manifest.reduce((a, t) => a + t.rows, 0)} rows.`); loadData();
+    } catch (e) { toast(e.message, 'bad'); }
+  };
+  const openSave = () => {
+    const m = openModal(`<h3>Save a snapshot</h3><p class="muted" style="margin-top:0">${esc(name)}</p>
+      <p>Copies every table of this business into private storage. It is kept for ${esc(String(dov?.default_archive_days ?? 60))} days unless you keep it longer. Nothing is changed or removed.</p>
+      <label>Why? (optional)<input type="text" id="sn-why" /></label>
+      <div class="dialog-actions"><button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="sn-go">${icon('save', 16)}Save snapshot</button></div>`);
+    cancelBtn(m);
+    m.el.querySelector('#sn-go').onclick = async () => { const why = m.el.querySelector('#sn-why').value; m.close(); if (await doSave(why)) loadData(); };
+  };
+  const openArchive = () => {
+    const days = dov?.default_archive_days ?? 60;
+    const m = openModal(`<h3>Archive this business</h3><p class="muted" style="margin-top:0">${esc(name)}</p>
+      <p>Use this when a client leaves. It hides the business from your lists, blocks every login, signs out the devices and cancels the plan. <b>No data is deleted.</b> You can restore it any time.</p>
+      <label>Reason<input type="text" id="ar-why" placeholder="e.g. Client closed the shop" /></label>
+      <label>Keep the data for (days)<input type="number" id="ar-days" min="7" max="3650" value="${days}" /></label>
+      <label class="check"><input type="checkbox" id="ar-snap" checked />Save a snapshot first (needed if none was saved in the last 24 hours)</label>
+      <div class="dialog-actions"><button class="btn" type="button" data-x>Cancel</button><button class="btn danger hold" type="button" id="ar-go">${holdLabel('lock', 'Hold to archive')}</button></div>`);
+    cancelBtn(m);
+    onHold(m.el.querySelector('#ar-go'), async () => {
+      const why = m.el.querySelector('#ar-why').value.trim(), n = Number(m.el.querySelector('#ar-days').value);
+      if (!why) throw new Error('Write the reason.');
+      if (!(n >= 7)) throw new Error('Keep the data for at least 7 days.');
+      const wantSnap = m.el.querySelector('#ar-snap').checked; m.close();
+      if (wantSnap && !(await doSave('Before archiving'))) return;
+      try { await rpc('dev_archive_business', { p_org: org, p_reason: why, p_retention_days: n }); toast('Archived.'); afterChange(); } catch (e) { toast(e.message, 'bad'); }
+    }, { ms: 1400 });
+  };
+  const paintData = () => {
+    const a = dov.archive, snaps = dov.snapshots || [];
+    const banner = root.querySelector('#arch-banner');
+    banner.innerHTML = a ? `<div class="banner bad">${icon('lock', 20)}<span class="grow">Archived ${fmtDate(a.archived_at)}. Logins are blocked. The data is kept until ${fmtDate(a.delete_after)}.</span><button class="btn" type="button" id="ab-open">Open</button></div>` : '';
+    banner.querySelector('#ab-open')?.addEventListener('click', () => selectTab('data'));
+    const left = a ? daysUntil(a.delete_after) : null;
+    const archiveCard = a ? `<section class="card"><h2>Archived</h2>
+        <p>Archived ${fmtDate(a.archived_at)}${a.reason ? `: ${esc(a.reason)}` : ''}. ${a.logins_blocked || 0} login${a.logins_blocked === 1 ? ' is' : 's are'} blocked.</p>
+        <p>The data stays until <b>${fmtDate(a.delete_after)}</b> (${left != null && left >= 0 ? dayPhrase(left) : 'that date has passed'}). Nothing is deleted automatically.</p>
+        <div class="row-form"><label>Keep for (days from the archive date)<input type="number" id="ar-ret" min="7" max="3650" value="${a.retention_days}" ${dis} /></label>
+          <button class="btn" type="button" id="ar-ret-go" ${dis}>Change</button></div>
+        <div class="biz-actions" style="margin-top:var(--sp-3)"><button class="btn primary hold" type="button" id="ar-restore" ${dis}>${holdLabel('rotate-ccw', 'Hold to restore')}</button></div></section>`
+      : `<section class="card"><h2>Archive</h2><p class="muted">For a client who has left. Everything is kept and can be restored; logins stop working while it is archived.</p>
+        <button class="btn danger" type="button" id="ar-open" ${dis}>${icon('lock', 16)}Archive this business</button></section>`;
+    const rowsHtml = snaps.map((x) => {
+      const ok = x.status === 'complete', stored = x.kind === 'stored' && ok;
+      return `<tr><td data-l="Saved">${fmtDateTime(x.created_at)}</td><td data-l="Type">${x.kind === 'stored' ? 'Stored copy' : 'Download'}${x.status !== 'complete' ? ` ${badge(x.status === 'running' ? 'Unfinished' : 'Failed', 'warn')}` : ''}</td>
+        <td data-l="By">${esc(x.created_by_email || '-')}${x.reason ? `<br><small class="muted">${esc(x.reason)}</small>` : ''}</td>
+        <td data-l="Size">${ok ? `${Number(x.total_rows || 0).toLocaleString()} rows, ${sizeOf(x.bytes)}` : '-'}</td>
+        <td data-l="Kept until">${stored ? fmtDate(x.expires_at) : '-'}</td>
+        <td data-l="">${stored ? `<button class="btn small" type="button" data-sdl="${x.id}">${icon('download', 14)}Download</button> <button class="btn small" type="button" data-skeep="${x.id}" ${dis}>Keep longer</button> ` : ''}${x.kind === 'stored' ? `<button class="btn small danger" type="button" data-sdel="${x.id}" ${dis}>${icon('trash-2', 14)}</button>` : ''}</td></tr>`; }).join('');
+    dataBody.innerHTML = `${dov.map_unclassified ? `<div class="notice warn">${icon('triangle-alert', 18)}<span>${dov.map_unclassified} table${dov.map_unclassified === 1 ? ' has' : 's have'} not been decided yet, so exports, snapshots and archives are off. <a href="#/data-map">Open the Data map</a>.</span></div>` : ''}
+      <section class="card"><h2>Copies of this business's data</h2>
+        <p class="muted">A snapshot keeps a full copy in private storage. An export gives you a .zip file to keep yourself. Neither changes anything.</p>
+        <div class="biz-actions"><button class="btn primary" type="button" id="sn-new" ${dis || dov.map_unclassified ? 'disabled' : ''}>${icon('save', 16)}Save a snapshot</button>
+          <button class="btn" type="button" id="sn-exp" ${dis || dov.map_unclassified ? 'disabled' : ''}>${icon('download', 16)}Download export (.zip)</button></div>
+        <div class="table-wrap" style="margin-top:var(--sp-4)"><table class="stack"><thead><tr><th>Saved</th><th>Type</th><th>By</th><th>Size</th><th>Kept until</th><th></th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="6" class="empty">No copies yet.</td></tr>'}</tbody></table></div>
+      </section>${archiveCard}`;
+    dataBody.querySelector('#sn-new')?.addEventListener('click', openSave);
+    dataBody.querySelector('#sn-exp')?.addEventListener('click', doExport);
+    dataBody.querySelector('#ar-open')?.addEventListener('click', openArchive);
+    dataBody.querySelector('#ar-ret-go')?.addEventListener('click', async () => {
+      try { const n = Number(dataBody.querySelector('#ar-ret').value); if (!(n >= 7)) throw new Error('At least 7 days.'); await rpc('dev_set_archive_retention', { p_org: org, p_days: n }); toast('Saved.'); loadData(); } catch (e) { toast(e.message, 'bad'); }
+    });
+    const rs = dataBody.querySelector('#ar-restore');
+    if (rs) onHold(rs, async () => { await rpc('dev_restore_business', { p_org: org }); toast('Restored. Logins work again.'); afterChange(); }, { ms: 1400 });
+    dataBody.querySelectorAll('[data-sdl]').forEach((b) => { b.onclick = async () => {
+      try { const blob = await withProgress('Downloading', (p) => downloadStored(b.dataset.sdl, p)); saveBlob(blob, `${slug(name)}-snapshot.zip`); } catch (e) { toast(e.message, 'bad'); } }; });
+    dataBody.querySelectorAll('[data-skeep]').forEach((b) => { b.onclick = () => {
+      const m = openModal(`<h3>Keep this snapshot longer</h3><label>Keep for (days from today)<input type="number" id="sk-d" min="1" max="3650" value="90" /></label>
+        <div class="dialog-actions"><button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="sk-go">Save</button></div>`);
+      cancelBtn(m);
+      m.el.querySelector('#sk-go').onclick = async () => { try { await keepSnapshot(b.dataset.skeep, Number(m.el.querySelector('#sk-d').value)); m.close(); toast('Saved.'); loadData(); } catch (e) { toast(e.message, 'bad'); } };
+    }; });
+    dataBody.querySelectorAll('[data-sdel]').forEach((b) => onHold(b, async () => { await deleteSnapshot(b.dataset.sdel); toast('Deleted.'); loadData(); }, { ms: 1100 }));
+  };
+  const loadData = async () => {
+    try { dov = await rpc('dev_data_overview', { p_org: org }); paintData(); }
+    catch (e) { dataBody.innerHTML = `<div class="notice bad">${esc(e.message)}. Has the data migration (20261233) been run?</div>`; }
+  };
+  loadData();
+
   // ---- the "..." menu in the header ----
   root.querySelector('#act-more').onclick = (e) => {
     e.stopPropagation();
@@ -524,12 +631,12 @@ export async function renderBusiness(root, org, tab = '', action = '') {
     const suspended = sub && ['suspended', 'cancelled'].includes(sub.status);
     menu.innerHTML = item('edit', 'pencil', 'Edit business details', ro) + item('devices', 'smartphone', 'Edit devices', ro || !sub)
       + (sub ? item('status', suspended ? 'circle-check' : 'ban', suspended ? 'Reactivate' : 'Suspend', ro) : '')
-      + item('csv', 'download', 'Export payments (CSV)', !d.payments.length) + item('id', 'copy', 'Copy business id');
+      + item('csv', 'download', 'Export payments (CSV)', !d.payments.length) + item('export', 'download', 'Export all data (.zip)', ro) + item('snaps', 'save', 'Data and snapshots') + item('id', 'copy', 'Copy business id');
     document.body.appendChild(menu);
     const off = () => { menu.remove(); document.removeEventListener('click', off, true); };
     menu.onclick = (ev) => {
       const b = ev.target.closest('[data-m]'); if (!b || b.disabled) return; ev.stopPropagation(); off();
-      ({ edit: openEdit, devices: openDevices, csv: exportCsv, id: () => copyText(org), status: () => openStatus(suspended ? (sub.current_period_end && sub.status !== 'trial' ? 'active' : 'trial') : 'suspended') })[b.dataset.m]();
+      ({ export: () => { selectTab('data'); doExport(); }, snaps: () => selectTab('data'), edit: openEdit, devices: openDevices, csv: exportCsv, id: () => copyText(org), status: () => openStatus(suspended ? (sub.current_period_end && sub.status !== 'trial' ? 'active' : 'trial') : 'suspended') })[b.dataset.m]();
     };
     menu.querySelector('button:not([disabled])')?.focus();
     setTimeout(() => document.addEventListener('click', off, true), 0);

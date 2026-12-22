@@ -107,7 +107,7 @@ function paintSummary(root, ctx, draft) {
 async function pickBusiness(root) {
   const { data, error } = await supabase.rpc('dev_list_businesses');
   if (error) throw new Error(error.message);
-  const waiting = (data || []).filter((b) => !b.subscription);
+  const waiting = (data || []).filter((b) => !b.subscription && !b.archive);
   frame(root, { n: 0, ctx: null, title: 'Pick the business', sub: 'Businesses that have registered and are waiting for a plan.',
     body: `${waiting.length ? `<div class="pick" id="biz-pick">${waiting.map((b) => `<button type="button" data-org="${esc(b.organization_id)}"><b>${esc(b.name || 'Unnamed')}</b><small>${esc(b.owner_email || b.owner_name || '')}</small></button>`).join('')}</div>`
         : emptyState({ icon: 'inbox', title: 'Nobody is waiting', text: 'Send the sign-up link. They show up here once they register.' })}

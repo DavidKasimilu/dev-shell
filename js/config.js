@@ -1,5 +1,5 @@
 // Public values only. The online payment SECRET keys (sk_test..., sk_live...) never go in this repo: they are Supabase secrets.
-export const VERSION = '0.06.0';
+export const VERSION = '0.07.0';
 export const CONFIG = {
   SUPABASE_URL: 'https://nceblfeenegfzebeiivx.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_wc82l8uhVqffrUhY3-XTng_GtISnSLx',

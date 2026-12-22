@@ -695,3 +695,17 @@ details.signed-out{margin-top:var(--sp-4);border-top:1px solid var(--border-fain
 details.signed-out summary{cursor:pointer;color:var(--text-muted);padding:var(--sp-2) 0}
 details.signed-out table{margin-top:var(--sp-1)}
 #dv-top{margin:0 0 var(--sp-3)}
+
+/* Data map, snapshots and archive (0.07.0) */
+.notice:has(> svg){display:flex;gap:var(--sp-2);align-items:flex-start}
+.notice:has(> svg) svg{flex:none;margin-top:2px}
+.pill{border:1px solid var(--border-subtle);background:var(--bg-card);color:var(--text-main);border-radius:999px;padding:6px 12px;font:inherit;font-size:.9em;cursor:pointer}
+.pill.on{background:var(--primary);border-color:transparent;color:#fff}
+.chipbar{display:flex;gap:var(--sp-2);flex-wrap:wrap}
+.meter{height:8px;border-radius:99px;background:var(--border-subtle);overflow:hidden;margin:var(--sp-3) 0}
+.meter>i{display:block;height:100%;background:var(--primary);transition:width .25s}
+.row-form{display:flex;gap:var(--sp-3);align-items:flex-end;flex-wrap:wrap}
+.row-form label{flex:1;min-width:200px}
+.page-head{display:flex;gap:var(--sp-4);justify-content:space-between;align-items:flex-start;flex-wrap:wrap;margin-bottom:var(--sp-4)}
+.page-head h2{margin:0 0 var(--sp-1)}
+.page-head p{margin:0;max-width:62ch}

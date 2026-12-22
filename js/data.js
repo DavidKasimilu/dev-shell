@@ -2,7 +2,7 @@
 import { supabase } from './supabase.js';
 import { localizeAnalytics } from './fx.js';
 import { state } from './state.js';
-import { attentionItems } from './views/overview.js';
+import { attentionItems, archiveItems } from './views/overview.js';
 import { fmtDate, fmtMoney } from './ui.js';
 
 let biz = { at: 0, p: null };
@@ -11,7 +11,12 @@ export function getBusinesses(force = false) {
     biz = { at: Date.now(), p: supabase.rpc('dev_list_businesses').then((r) => { if (r.error) throw new Error(r.error.message); return r.data || []; }) };
     biz.p.catch(() => { biz = { at: 0, p: null }; });
   }
-  return biz.p.then((list) => list.filter((b) => !b.subscription || b.subscription.mode === state.mode));
+  return biz.p.then((list) => list.filter((b) => !b.archive && (!b.subscription || b.subscription.mode === state.mode)));
+}
+// businesses that were archived (hidden everywhere else)
+export function getArchivedBusinesses(force = false) {
+  getBusinesses(force).catch(() => {});
+  return biz.p.then((list) => list.filter((b) => b.archive));
 }
 export const forgetBusinesses = () => { biz = { at: 0, p: null }; };
 
@@ -24,7 +29,8 @@ export function getAttention(force = false) {
     att = { at: Date.now(), mode: state.mode, p: Promise.all([
       getBusinesses(force),
       supabase.rpc('dev_analytics', { p_from: ymd(ago), p_to: ymd(today), p_mode: state.mode }).then((r) => (r.error ? null : localizeAnalytics(r.data)), () => null),
-    ]).then(([rows, a]) => attentionItems(rows, a)) };
+      getArchivedBusinesses(),
+    ]).then(([rows, a, all]) => [...attentionItems(rows, a), ...archiveItems(all)]) };
     att.p.catch(() => { att = { at: 0, p: null, mode: '' }; });
   }
   return att.p;
