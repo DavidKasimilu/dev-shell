@@ -45,3 +45,9 @@ How money flows: the server works out the price (never the browser) and creates 
 
 - **Analytics** (`#/analytics`): income now and by month (online vs direct), billing states, top businesses, app versions in use, renewals due, and POS sales if the `sales` table has `total` and `created_at`. Pick a date range at the top.
 - **Terminal** (`#/terminal`): fixed commands only, no free SQL. Type `help`. Examples: `systeminfo`, `ping db`, `ping fn`, `db status`, `db tables`, `jobs`, `payments status`, `biz mama`, `sub mama`, `sessions mama`, `audit 10`. Commands that change data (`kick`, `grant`) only show what they would do until you add `--yes`, and run through the same audited functions as the buttons. The read-only support role cannot run them.
+
+## Data, snapshots and archive (0.07.0, Phase 1)
+- **Data map** (System menu): which database tables belong to a business and how. Press "Refresh from database", then decide each undecided table once. Exports, snapshots and archives refuse to run while any table is undecided.
+- **Data tab** on every business: save a snapshot (stored privately), download an export (.zip, one .ndjson file per table), and archive or restore the business.
+- **Archive** blocks logins, signs out devices and cancels the plan. It deletes nothing. The data is kept for 60 days by default (7 days minimum); change it per business. Archived businesses are listed under Businesses, Archived.
+- Needs: migrations 20261231, 20261232, 20261233 and `supabase functions deploy business-snapshot --no-verify-jwt`.
