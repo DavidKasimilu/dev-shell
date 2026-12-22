@@ -226,7 +226,7 @@ async function route() {
   view.classList.remove('enter');
   view.innerHTML = skeleton();
   try {
-    if (isBiz) { const [org, tab] = hash.slice('#/business/'.length).split('/'); await renderBusiness(view, decodeURIComponent(org), tab || ''); }
+    if (isBiz) { const [org, tab, action] = hash.slice('#/business/'.length).split('/'); await renderBusiness(view, decodeURIComponent(org), tab || '', action || ''); }
     else await entry[2](view, decodeURIComponent(hash.split('/')[2] || ''));
   } catch (e) {
     console.error(e);

@@ -109,7 +109,7 @@ export async function renderBusinesses(root, preset = '') {
       <div class="kv"><span>${s === 'trial' ? 'Trial ends' : 'Paid until'}</span><span>${fmtDate(b.state?.ends_at)}${n != null ? `<small class="cell-sub">${esc(dayPhrase(n))}</small>` : ''}</span></div>
       <div class="kv"><span>Paid via</span><span>${esc(b.subscription ? (SOURCES[b.subscription.source] || b.subscription.source) : '-')}</span></div>
       <div class="row-actions" style="margin-top:var(--sp-4)"><a class="btn primary" href="#/business/${id}">Open${icon('arrow-right', 16)}</a>
-        ${b.subscription ? `<a class="btn" href="#/business/${id}/payments">${icon('banknote', 16)}Record payment</a><a class="btn" href="#/business/${id}/subscription">${icon('gift', 16)}Add days</a>`
+        ${b.subscription ? `<a class="btn" href="#/business/${id}/payments">${icon('banknote', 16)}Record payment</a><a class="btn" href="#/business/${id}/subscription">${icon('gift', 16)}Add days</a>${canWrite ? `<a class="btn" href="#/business/${id}/devices/edit-devices">${icon('smartphone', 16)}Edit devices</a>` : ''}`
           : `<a class="btn" href="#/onboard/${id}">${icon('user-plus', 16)}Set up plan</a>`}</div>`;
   };
   const paintBulk = () => {
@@ -158,7 +158,7 @@ export async function renderBusinesses(root, preset = '') {
     m.className = 'menu row-menu'; m.id = 'row-menu'; m.setAttribute('role', 'menu');
     m.style.cssText = `left:auto;right:${Math.max(8, window.innerWidth - r.right)}px;top:${r.bottom + 4}px`;
     m.innerHTML = `<a href="#/business/${id}" role="menuitem">${icon('arrow-right', 18)}Open</a>
-      ${b.subscription ? `<a href="#/business/${id}/payments" role="menuitem">${icon('banknote', 18)}Record payment</a><a href="#/business/${id}/subscription" role="menuitem">${icon('gift', 18)}Add free days</a>` : `<a href="#/onboard/${id}" role="menuitem">${icon('user-plus', 18)}Set up plan</a>`}
+      ${b.subscription ? `<a href="#/business/${id}/payments" role="menuitem">${icon('banknote', 18)}Record payment</a><a href="#/business/${id}/subscription" role="menuitem">${icon('gift', 18)}Add free days</a>${canWrite ? `<a href="#/business/${id}/devices/edit-devices" role="menuitem">${icon('smartphone', 18)}Edit devices</a>` : ''}` : `<a href="#/onboard/${id}" role="menuitem">${icon('user-plus', 18)}Set up plan</a>`}
       ${b.owner_email ? `<button type="button" data-copy="${esc(b.owner_email)}" role="menuitem">${icon('copy', 18)}Copy email</button>` : ''}
       <button type="button" data-copy="${esc(b.organization_id)}" role="menuitem">${icon('copy', 18)}Copy id</button>`;
     document.body.appendChild(m);

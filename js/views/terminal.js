@@ -115,6 +115,16 @@ const COMMANDS = {
     if (!f.yes) return out(`Would sign out "${seat.device_name || 'POS'}" of ${b.name}. Add --yes to do it.`, 'warn');
     needWrite(); await rpc('dev_kick_seat', { p_seat: seat.id }); out(`Signed out ${seat.device_name || 'POS'}.`, 'ok');
   }],
+  devices: ['Change the number of devices: devices <name> <number> [reason] --yes', async (args, f, out) => {
+    const i = args.findIndex((x) => /^\d+$/.test(x)); if (i < 1) throw new Error('Use: devices <name> <number> [reason] --yes');
+    const b = await findBiz(args.slice(0, i).join(' ')); const n = Number(args[i]); const why = args.slice(i + 1).join(' ');
+    const d = await rpc('dev_business_detail', { p_org: b.organization_id }); const s = d.subscription;
+    if (!s) throw new Error(`${b.name} has no plan yet.`);
+    const live = d.seats.filter((x) => !x.revoked_at).length, drop = ['trial', 'active'].includes(s.status) ? Math.max(0, live - n) : 0;
+    if (!f.yes) return out(`Would change ${b.name} from ${s.devices_allowed} to ${n} devices${drop ? ` and sign out ${drop} (longest unused first)` : ''}. Add --yes to do it.`, 'warn');
+    needWrite(); const r = await rpc('dev_set_devices', { p_org: b.organization_id, p_devices: n, p_reason: why }); cache.at = 0;
+    out(`Done. ${r.from} to ${r.to} devices${r.signed_out ? `, ${r.signed_out} signed out` : ''}.`, 'ok');
+  }],
   grant: ['Free days: grant <name> <days> [reason] --yes', async (args, f, out) => {
     const i = args.findIndex((x) => /^\d+$/.test(x)); if (i < 1) throw new Error('Use: grant <name> <days> [reason] --yes');
     const b = await findBiz(args.slice(0, i).join(' ')); const days = Number(args[i]); const why = args.slice(i + 1).join(' ');
@@ -141,7 +151,7 @@ export function parseLine(line) {
   return { cmd: (tokens[0] || '').toLowerCase(), args, flags };
 }
 
-const NAME_CMDS = ['biz', 'sub', 'sessions', 'kick', 'grant'];   // commands whose first argument is a business
+const NAME_CMDS = ['biz', 'sub', 'sessions', 'kick', 'grant', 'devices'];   // commands whose first argument is a business
 
 export async function renderTerminal(root) {
   root.innerHTML = `<div class="term-wrap">

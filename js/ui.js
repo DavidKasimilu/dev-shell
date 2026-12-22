@@ -163,3 +163,22 @@ export function setDensity(d) {
   try { localStorage.setItem('dd-density', d); } catch (e) { /* ignore */ }
   document.documentElement.setAttribute('data-density', d);
 }
+
+// A dialog you can fill with your own markup. Returns { el, close }. Escape or a click outside closes it.
+export function openModal(html, { wide = false } = {}) {
+  const wrap = document.createElement('div');
+  wrap.className = 'backdrop';
+  wrap.innerHTML = `<div class="dialog${wide ? ' wide' : ''}" role="dialog" aria-modal="true">${html}</div>`;
+  const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  wrap.onmousedown = (e) => { if (e.target === wrap) close(); };
+  document.addEventListener('keydown', onKey, true);
+  document.body.appendChild(wrap);
+  return { el: wrap, close };
+}
+// download text as a file (used for the payments CSV)
+export function downloadText(filename, text, type = 'text/csv;charset=utf-8') {
+  const url = URL.createObjectURL(new Blob(['\ufeff', text], { type }));
+  const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

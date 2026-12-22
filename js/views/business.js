@@ -1,16 +1,16 @@
 // One business: subscription, devices, payments, payment link, free time, discounts, go-live progress.
 import { supabase } from '../supabase.js';
-import { fx, orgCurrency, show, mine as inMine, fmt } from '../fx.js';
+import { fx, orgCurrency, show, mine as inMine, fmt, convert, round } from '../fx.js';
 import { state } from '../state.js';
 import { renderChecklist, loadSteps } from './checklist.js';
 import { mountDateRange } from '../components/controls.js';
-import { getAudit, auditForOrg, humanAction } from '../data.js';
-import { emailMonthly, esc, toast, onHold, holdLabel, icon, copyText, confirmDialog, stateBadge, badge, emptyState, daysUntil, dayPhrase, relTime, fmtDate, fmtDateTime, fmtMoney, toInputDate, fromInputDate, quote, SOURCES } from '../ui.js';
+import { getAudit, auditEvents, forgetBusinesses } from '../data.js';
+import { openModal, downloadText, emailMonthly, esc, toast, onHold, holdLabel, icon, copyText, confirmDialog, stateBadge, badge, emptyState, daysUntil, dayPhrase, relTime, fmtDate, fmtDateTime, fmtMoney, toInputDate, fromInputDate, quote, SOURCES } from '../ui.js';
 
 const PAY_STATUS = { paid: ['Paid', 'ok', 'circle-check'], pending: ['Pending', 'warn', 'clock'], failed: ['Failed', 'bad', 'circle-alert'], refunded: ['Refunded', 'muted', 'rotate-ccw'] };
 const TABS = [['overview', 'Overview'], ['subscription', 'Subscription'], ['devices', 'Devices'], ['payments', 'Payments'], ['people', 'People'], ['activity', 'Activity']];
 
-export async function renderBusiness(root, org, tab = '') {
+export async function renderBusiness(root, org, tab = '', action = '') {
   const mode = state.mode;
   const [det, pr, pp, stg] = await Promise.all([
     supabase.rpc('dev_business_detail', { p_org: org }),
@@ -27,9 +27,12 @@ export async function renderBusiness(root, org, tab = '') {
   const card = sub ? (await supabase.from('platform_paystack_customers').select('*').eq('organization_id', org).eq('mode', sub.mode).maybeSingle()).data : null;
   const ro = !state.canWrite();
   const dis = ro ? 'disabled' : '';
-  const name = d.shops[0]?.name || 'Business';
+  const shopsById = [...d.shops].sort((a, b) => (a.id < b.id ? -1 : 1));          // the first shop by id is the business name, like the Businesses list
+  const name = shopsById[0]?.name || 'Business';
+  const shopName = Object.fromEntries(d.shops.map((x) => [x.id, x.name]));
   const val = (k, def = '') => esc(sub?.[k] ?? def);
-  const inUse = d.seats.filter((s) => !s.revoked_at).length;
+  const liveSeats = d.seats.filter((s) => !s.revoked_at), oldSeats = d.seats.filter((s) => s.revoked_at);
+  const inUse = liveSeats.length;
   // Email add-on: on for every business until a developer switches it off. Price = this business's own, else the list price.
   const addons = d.addons || { email_enabled: true, email_price_month: null };
   const emailList = prices[sub?.mode || mode]?.email_addon_price_month ?? null;
@@ -76,6 +79,8 @@ export async function renderBusiness(root, org, tab = '') {
           <button class="btn primary" type="button" id="act-pay" ${sub && !ro ? '' : 'disabled'}>${icon('banknote', 16)}Record payment</button>
           <button class="btn" type="button" id="act-days" ${sub && !ro ? '' : 'disabled'}>${icon('gift', 16)}Add days</button>
           <button class="btn" type="button" id="act-link" ${sub && !ro ? '' : 'disabled'}>${icon('link', 16)}Pay link</button>
+          <button class="btn" type="button" id="act-dev" ${sub && !ro ? '' : 'disabled'}>${icon('smartphone', 16)}Edit devices</button>
+          <button class="ic-btn" type="button" id="act-more" aria-label="More actions" aria-haspopup="true">${icon('ellipsis', 20)}</button>
         </div>
       </div>
       <div class="tabs" role="tablist" aria-label="Business sections">${TABS.map(([k, t]) => {
@@ -138,6 +143,12 @@ export async function renderBusiness(root, org, tab = '') {
             <button class="btn" type="button" id="start-trial" ${dis}>${icon('clock', 16)}${esc(settings.default_trial_days ?? 14)}-day trial</button></div>
         </form>
         <div>
+          <section class="card" id="status-card"><h2>Account status</h2>
+            <div class="kv"><span>Now</span><span>${stateBadge(st)}</span></div>
+            ${sub ? `<p class="hint" style="margin:8px 0 12px">${sub.status === 'suspended' ? 'Suspended: the business is limited until you reactivate it. Its devices and data stay as they are.' : sub.status === 'cancelled' ? 'Cancelled: the plan has ended. Reactivate to bring it back.' : 'Suspend to limit a business without losing anything. Cancel when the client leaves.'}</p>
+              <div class="row-actions">${['suspended', 'cancelled'].includes(sub.status) ? `<button class="btn primary" type="button" data-status="${sub.current_period_end && sub.status !== 'trial' ? 'active' : 'trial'}" ${dis}>${icon('circle-check', 16)}Reactivate</button>` : `<button class="btn" type="button" data-status="suspended" ${dis}>${icon('ban', 16)}Suspend</button>`}
+                ${sub.status === 'cancelled' ? '' : `<button class="btn danger" type="button" data-status="cancelled" ${dis}>${icon('circle-x', 16)}Cancel plan</button>`}</div>` : '<p class="muted">Set the subscription first.</p>'}
+          </section>
           <section class="card" id="email-card"><h2>Email add-on</h2>
             <label class="check"><input type="checkbox" id="em-on" ${emailState.enabled ? 'checked' : ''} ${dis} /> Email is on for this business</label>
             <label>Own price per month (${esc(cur)})<input type="number" id="em-price" min="0" step="0.01" value="${esc(emailState.own)}" placeholder="List price${emailList != null ? ` (${esc(emailList)})` : ': free'}" ${dis} /></label>
@@ -164,11 +175,17 @@ export async function renderBusiness(root, org, tab = '') {
     </section>
 
     <section class="tab-panel" id="panel-devices" role="tabpanel" aria-labelledby="tab-devices" data-panel="devices" hidden>
-      <section class="card"><div class="page-head"><h2>Devices</h2><small class="muted">${inUse}${sub ? ` / ${sub.devices_allowed}` : ''} in use</small></div>
-        <table class="stack"><thead><tr><th>Device</th><th>Last seen</th><th></th></tr></thead><tbody>
-        ${d.seats.map((s) => `<tr><td data-l="Device">${esc(s.device_name || 'POS')}</td>
-          <td data-l="Last seen">${s.revoked_at ? `Signed out ${fmtDateTime(s.revoked_at)}` : `<span title="${esc(fmtDateTime(s.last_seen_at))}">${esc(relTime(s.last_seen_at))}</span>`}</td>
-          <td data-l="">${!s.revoked_at && !ro ? `<button class="btn small danger hold" data-kick="${esc(s.id)}">${holdLabel('monitor-off', 'Hold to sign out')}</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="3" class="empty">${emptyState({ icon: 'smartphone', title: 'No devices yet', text: 'Devices appear when the POS is signed in.' })}</td></tr>`}</tbody></table>
+      <section class="card"><div class="page-head"><h2>Devices</h2>
+          <div class="row-actions" style="margin:0"><button class="btn" type="button" id="dev-edit" ${sub && !ro ? '' : 'disabled'}>${icon('smartphone', 16)}Edit devices</button>
+            ${inUse && !ro ? `<button class="btn danger hold" type="button" id="dev-kickall">${holdLabel('monitor-off', 'Hold to sign all out')}</button>` : ''}</div></div>
+        ${sub ? `<div class="usage"><b>${inUse}</b> of <b>${esc(sub.devices_allowed)}</b> devices in use &middot; ${Math.max(0, sub.devices_allowed - inUse)} free</div>
+          <div class="meter" role="img" aria-label="${inUse} of ${esc(sub.devices_allowed)} devices in use"><i style="width:${Math.min(100, Math.round((inUse / Math.max(1, sub.devices_allowed)) * 100))}%"></i></div>` : '<p class="muted">No plan yet, so no device limit.</p>'}
+        <table class="stack"><thead><tr><th>Device</th><th>Shop</th><th>Last seen</th><th></th></tr></thead><tbody>
+        ${liveSeats.map((x) => `<tr><td data-l="Device">${esc(x.device_name || 'POS')}<span class="cell-sub">Since ${esc(fmtDate(x.started_at))}</span></td><td data-l="Shop">${esc(shopName[x.shop_id] || '-')}</td>
+          <td data-l="Last seen"><span title="${esc(fmtDateTime(x.last_seen_at))}">${esc(relTime(x.last_seen_at))}</span></td>
+          <td data-l="">${!ro ? `<button class="btn small danger hold" data-kick="${esc(x.id)}">${holdLabel('monitor-off', 'Hold to sign out')}</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="4" class="empty">${emptyState({ icon: 'smartphone', title: 'No devices signed in', text: 'Devices appear when the POS is signed in.' })}</td></tr>`}</tbody></table>
+        ${oldSeats.length ? `<details class="signed-out"><summary>${oldSeats.length} signed out earlier</summary><table class="stack"><tbody>
+          ${oldSeats.map((x) => `<tr><td data-l="Device">${esc(x.device_name || 'POS')}<span class="cell-sub">${esc(x.revoked_reason || '')}</span></td><td data-l="Shop">${esc(shopName[x.shop_id] || '-')}</td><td data-l="Signed out">${esc(fmtDateTime(x.revoked_at))}</td></tr>`).join('')}</tbody></table></details>` : ''}
       </section>
     </section>
 
@@ -188,8 +205,8 @@ export async function renderBusiness(root, org, tab = '') {
             <button class="btn" id="lk-make" ${dis}>${icon('link', 16)}Create payment link</button><div id="lk-out"></div>` : '<p class="muted">Set the subscription first.</p>'}
         </section>
       </div>
-      <section class="card"><div class="page-head"><h2>Payments</h2><div id="pay-dr" style="min-width:200px"></div></div>
-        <table class="stack"><thead><tr><th>Date</th><th>Via</th><th>Reference</th><th>Period</th><th class="num">Amount</th><th>Status</th></tr></thead><tbody id="pay-rows"></tbody></table></section>
+      <section class="card"><div class="page-head"><h2>Payments</h2><div class="row-actions" style="margin:0;align-items:center"><button class="btn small" type="button" id="pay-csv" ${d.payments.length ? '' : 'disabled'}>${icon('download', 16)}Export CSV</button><div id="pay-dr" style="min-width:200px"></div></div></div>
+        <table class="stack"><thead><tr><th>Date</th><th>Via</th><th>Reference</th><th>Period</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead><tbody id="pay-rows"></tbody></table></section>
     </section>
 
     <section class="tab-panel" id="panel-people" role="tabpanel" aria-labelledby="tab-people" data-panel="people" hidden>
@@ -212,7 +229,7 @@ export async function renderBusiness(root, org, tab = '') {
   };
   paintFeed(events);
   getAudit().then((rows) => {
-    const mine = auditForOrg(rows, org).map((r) => ({ at: r.at, tone: 'muted', ic: 'scroll-text', title: humanAction(r.action), sub: `By ${r.actor_email || 'the system'}${r.table_name ? ` · ${r.table_name}` : ''}` }));
+    const mine = auditEvents(rows, org);
     if (mine.length) paintFeed([...events, ...mine].sort((a, b) => new Date(b.at) - new Date(a.at)));
     const note = root.querySelector('#act-note'); if (note) note.textContent = `Payments, device sign-outs and changes made through this dashboard (matched from the latest ${rows.length} log entries).`;
   }).catch(() => { /* the audit log is optional here */ });
@@ -245,9 +262,10 @@ export async function renderBusiness(root, org, tab = '') {
   const paintPay = () => {
     const rows = d.payments.filter((p) => !range || ((p.paid_at || p.created_at).slice(0, 10) >= range.from && (p.paid_at || p.created_at).slice(0, 10) <= range.to));
     root.querySelector('#pay-rows').innerHTML = rows.map((p) => { const [t, c, i] = PAY_STATUS[p.status] || [p.status, 'muted', ''];
-      return `<tr><td data-l="Date">${fmtDate(p.paid_at || p.created_at)}</td><td data-l="Via">${esc(SOURCES[p.source] || p.source)}</td><td data-l="Reference">${esc(p.reference || '-')}</td>
-        <td data-l="Period">${p.period_from ? `${fmtDate(p.period_from)} - ${fmtDate(p.period_to)}` : '-'}</td><td data-l="Amount" class="num">${inMine(p.amount, p.currency)}${p.currency && p.currency !== fx.mine ? `<small class="muted"><br>${esc(fmt(p.amount, p.currency))}${p.charged_currency ? ` &middot; charged ${esc(fmt(p.charged_amount, p.charged_currency))}` : ''}</small>` : ''}</td><td data-l="Status">${badge(t, c, i)}</td></tr>`; }).join('')
-      || `<tr><td colspan="6" class="empty">${emptyState({ icon: 'receipt', title: 'No payments', text: 'Recorded and online payments show up here.' })}</td></tr>`;
+      return `<tr><td data-l="Date">${fmtDate(p.paid_at || p.created_at)}</td><td data-l="Via">${esc(SOURCES[p.source] || p.source)}</td><td data-l="Reference">${esc(p.reference || '-')}${p.note ? `<span class="cell-sub">${esc(p.note)}</span>` : ''}</td>
+        <td data-l="Period">${p.period_from ? `${fmtDate(p.period_from)} - ${fmtDate(p.period_to)}` : '-'}</td><td data-l="Amount" class="num">${inMine(p.amount, p.currency)}${p.currency && p.currency !== fx.mine ? `<small class="muted"><br>${esc(fmt(p.amount, p.currency))}${p.charged_currency ? ` &middot; charged ${esc(fmt(p.charged_amount, p.charged_currency))}` : ''}</small>` : ''}</td><td data-l="Status">${badge(t, c, i)}</td>
+        <td data-l="">${!ro && p.source === 'cash' && p.status === 'paid' ? `<span class="row-actions" style="margin:0"><button class="btn small" type="button" data-pedit="${esc(p.id)}">${icon('pencil', 14)}Edit</button><button class="btn small danger" type="button" data-pvoid="${esc(p.id)}">Cancel</button></span>` : ''}</td></tr>`; }).join('')
+      || `<tr><td colspan="7" class="empty">${emptyState({ icon: 'receipt', title: 'No payments', text: 'Recorded and online payments show up here.' })}</td></tr>`;
   };
   mountDateRange(root.querySelector('#pay-dr'), { onChange: (v) => { range = v; paintPay(); } });
   paintPay();
@@ -330,6 +348,194 @@ export async function renderBusiness(root, org, tab = '') {
     toast('Added.'); again();
   });
 
+  // ================= editing a business that is already set up =================
+  const afterChange = () => { forgetBusinesses(); again(); };
+  const cancelBtn = (m) => { m.el.querySelector('[data-x]').onclick = m.close; };
+
+  // ---- Edit devices: stepper, price effect, which devices stay, optional top-up ----
+  function openDevices() {
+    if (!sub) return toast('Set up the plan first.', 'bad');
+    if (ro) return toast('Your developer role is read-only.', 'bad');
+    const live = [...liveSeats].sort((a, b) => new Date(b.last_seen_at) - new Date(a.last_seen_at));   // most recently used first
+    const price = sub.price_per_device_month ?? prices[sub.mode]?.price_per_device_month;
+    const months = sub.period_months || 1;
+    const pd = periods.find((p) => p.mode === sub.mode && p.months === months)?.discount_percent || 0;
+    const cd = Number(sub.discount_percent || 0);
+    const money = (v) => show(v, cur, ocur);
+    const calc = (n) => quote({ pricePerDevice: price, devices: n, months, periodDiscount: pd, clientDiscount: cd, addonMonthly: emailNow() });
+    const enforced = ['trial', 'active'].includes(sub.status);                         // devices are only signed out while the plan is trial or active
+    const daysLeft = sub.status === 'active' && sub.source !== 'complimentary' ? daysUntil(sub.current_period_end) : null;
+    const topCur = convert(1, cur, ocur) == null ? cur : ocur;
+    let n = sub.devices_allowed, keep = new Set(), amtTouched = false;
+    const defaultKeep = () => { keep = new Set(live.slice(0, Math.min(n, live.length)).map((x) => x.id)); };
+    defaultKeep();
+
+    const m = openModal(`<h3>Edit devices</h3>
+      <p class="muted" style="margin-top:0">${esc(name)}: ${inUse} signed in now, ${esc(sub.devices_allowed)} paid for.</p>
+      <div class="qty"><button type="button" class="ic-btn" id="dv-minus" aria-label="One device fewer">${icon('minus', 22)}</button>
+        <input type="number" id="dv-n" min="1" max="500" value="${n}" aria-label="Number of devices" />
+        <button type="button" class="ic-btn" id="dv-plus" aria-label="One device more">${icon('plus', 22)}</button></div>
+      <div id="dv-impact"></div><div id="dv-keep"></div>
+      <div id="dv-top" hidden>
+        <label class="check"><input type="checkbox" id="tp-on" checked /> Record the money taken for the extra devices</label>
+        <div class="row gap"><label class="grow">Amount (<span id="tp-cur">${esc(topCur)}</span>)<input type="number" id="tp-amt" min="0" step="0.01" /></label>
+          <label class="grow">Receipt number<input type="text" id="tp-ref" /></label></div>
+        <p class="hint">Saved as a payment. It does not change the paid-until date.</p></div>
+      <label>Reason (optional)<input type="text" id="dv-why" placeholder="e.g. opened a second branch" /></label>
+      <div class="dialog-actions"><button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="dv-go">${holdLabel('save', 'Hold to apply')}</button></div>`, { wide: true });
+    const $m = (sel) => m.el.querySelector(sel);
+    cancelBtn(m);
+
+    const paint = () => {
+      const delta = n - sub.devices_allowed, a = calc(sub.devices_allowed), b = calc(n);
+      let html = '';
+      if (!delta) html = '<p class="muted">Change the number to see the effect.</p>';
+      else {
+        const diff = a && b ? b.total - a.total : null;
+        html = `<div class="calc"><div class="kv"><span>Devices</span><span>${esc(sub.devices_allowed)} &rarr; <b>${n}</b> (${delta > 0 ? '+' : ''}${delta})</span></div>
+          ${a && b ? `<div class="kv"><span>Plan price / ${months} mo</span><span>${money(a.total)} &rarr; <b>${money(b.total)}</b><small class="cell-sub">${diff > 0 ? '+' : ''}${money(diff)}</small></span></div>`
+            : '<div class="kv"><span>Price</span><span class="muted">Set the price in Pricing &amp; rules</span></div>'}</div>`;
+      }
+      // top-up: the extra devices for the days that are left in the paid period
+      const showTop = delta > 0 && daysLeft > 0 && price != null && price !== '';
+      $m('#dv-top').hidden = !showTop;
+      if (showTop) {
+        const est = Number(price) * delta * (1 - pd / 100) * (1 - cd / 100) * (daysLeft / 30.4375);
+        const inCur = round(convert(est, cur, topCur) ?? est, topCur);
+        html += `<p class="hint" style="margin:0 0 12px">Paid until ${esc(fmtDate(sub.current_period_end))} (${daysLeft} day${daysLeft === 1 ? '' : 's'} left). Extra devices for that time come to about <b>${esc(fmt(inCur, topCur))}</b>.</p>`;
+        if (!amtTouched) $m('#tp-amt').value = inCur;
+      }
+      if (delta < 0 && live.length > n && !enforced) html += '<p class="hint">This plan is not trial or active, so no device is signed out now.</p>';
+      $m('#dv-impact').innerHTML = html;
+
+      const need = live.length - n;
+      $m('#dv-keep').innerHTML = need > 0 && enforced
+        ? `<div class="notice warn">${need} device${need === 1 ? '' : 's'} will be signed out. Tick the ones that stay (${keep.size} of ${n}).</div>
+           <ul class="keep-list">${live.map((x) => `<li><label class="check"><input type="checkbox" data-keep="${esc(x.id)}" ${keep.has(x.id) ? 'checked' : ''} /> <span>${esc(x.device_name || 'POS')}<small class="muted" style="display:block">${esc(shopName[x.shop_id] || '')} &middot; ${esc(relTime(x.last_seen_at))}</small></span></label></li>`).join('')}</ul>` : '';
+    };
+    const setN = (v) => { n = Math.min(500, Math.max(1, Math.round(Number(v) || 1))); $m('#dv-n').value = n; defaultKeep(); paint(); };
+    $m('#dv-minus').onclick = () => setN(n - 1);
+    $m('#dv-plus').onclick = () => setN(n + 1);
+    $m('#dv-n').oninput = (e) => { const v = Number(e.target.value); if (v >= 1 && v <= 500) { n = Math.round(v); defaultKeep(); paint(); } };
+    $m('#dv-n').onblur = () => setN($m('#dv-n').value);
+    $m('#tp-amt').oninput = () => { amtTouched = true; };
+    $m('#dv-keep').onchange = (e) => { const c = e.target.closest('[data-keep]'); if (!c) return; c.checked ? keep.add(c.dataset.keep) : keep.delete(c.dataset.keep); paint(); };
+    paint();
+    $m('#dv-n').select();
+
+    onHold($m('#dv-go'), async () => {
+      if (n === sub.devices_allowed) throw new Error('The number of devices has not changed.');
+      const need = live.length - n, pick = enforced && need > 0;
+      if (pick && keep.size !== n) throw new Error(`Tick exactly ${n} device${n === 1 ? '' : 's'} to keep signed in.`);
+      const topOn = !$m('#dv-top').hidden && $m('#tp-on').checked && Number($m('#tp-amt').value) > 0;
+      const r = await rpc('dev_set_devices', { p_org: org, p_devices: n, p_reason: $m('#dv-why').value, p_keep: pick ? [...keep] : null,
+        p_topup: topOn ? { amount: $m('#tp-amt').value, reference: $m('#tp-ref').value, currency: topCur } : null });
+      m.close(); toast(`Devices ${r.from} to ${r.to}.${r.signed_out ? ` ${r.signed_out} signed out.` : ''}`); afterChange();
+    });
+  }
+  root.querySelector('#act-dev').onclick = openDevices;
+  root.querySelector('#dev-edit').onclick = openDevices;
+  const kickAll = root.querySelector('#dev-kickall');
+  if (kickAll) onHold(kickAll, async () => { const k = await rpc('dev_kick_all_seats', { p_org: org, p_reason: '' }); toast(`${k} device${k === 1 ? '' : 's'} signed out.`); afterChange(); }, { ms: 1400 });
+
+  // ---- Edit business details: shop names ----
+  function openEdit() {
+    if (ro) return toast('Your developer role is read-only.', 'bad');
+    const m = openModal(`<h3>Edit business details</h3>
+      <p class="muted" style="margin-top:0">The business name in lists is its first shop. Changing a name does not change anything else.</p>
+      ${shopsById.map((x, i) => `<label>${i === 0 ? 'Business name (first shop)' : 'Shop name'}<input type="text" data-shop="${esc(x.id)}" value="${esc(x.name)}" maxlength="80" /></label>`).join('') || '<p class="muted">This business has no shops yet.</p>'}
+      <div class="kv"><span>Business id</span><span><code>${esc(org)}</code></span></div>
+      <div class="dialog-actions"><button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="ed-go">${holdLabel('save', 'Hold to save')}</button></div>`);
+    cancelBtn(m);
+    onHold(m.el.querySelector('#ed-go'), async () => {
+      const changed = [...m.el.querySelectorAll('[data-shop]')].filter((i) => i.value.trim() !== (shopName[i.dataset.shop] || ''));
+      if (!changed.length) throw new Error('Nothing was changed.');
+      for (const i of changed) await rpc('dev_rename_shop', { p_shop: i.dataset.shop, p_name: i.value });
+      m.close(); toast('Saved.'); afterChange();
+    });
+  }
+
+  // ---- status: suspend, reactivate, cancel ----
+  const STATUS_TEXT = {
+    suspended: ['Suspend this business?', 'Suspend', 'ban', 'The business is limited until you reactivate it. Devices, data and dates stay as they are.', true],
+    cancelled: ['Cancel this plan?', 'Cancel plan', 'circle-x', 'The plan ends. You can reactivate it later. Nothing is deleted.', true],
+    active: ['Reactivate this business?', 'Reactivate', 'circle-check', 'The plan becomes Active again. The paid-until date stays as it is, so check it on the Subscription tab.', false],
+    trial: ['Put back on trial?', 'Reactivate', 'circle-check', 'The plan goes back to a free trial. A new trial end date is set if the old one has passed.', false],
+  };
+  function openStatus(to) {
+    const [title, label, ic, text, danger] = STATUS_TEXT[to];
+    const m = openModal(`<h3>${esc(title)}</h3><p class="muted" style="margin-top:0">${esc(name)}</p><p>${esc(text)}</p>
+      <label>Reason (optional)<input type="text" id="stt-why" /></label>
+      <div class="dialog-actions"><button class="btn" type="button" data-x>Back</button><button class="btn ${danger ? 'danger' : 'primary'} hold" type="button" id="stt-go">${holdLabel(ic, `Hold to ${label.toLowerCase()}`)}</button></div>`);
+    cancelBtn(m);
+    onHold(m.el.querySelector('#stt-go'), async () => { await rpc('dev_set_status', { p_org: org, p_status: to, p_reason: m.el.querySelector('#stt-why').value }); m.close(); toast('Saved.'); afterChange(); }, { ms: 1100 });
+  }
+  root.querySelectorAll('[data-status]').forEach((b) => { b.onclick = () => openStatus(b.dataset.status); });
+
+  // ---- payments: fix a cash payment, cancel it, export ----
+  const payById = (id) => d.payments.find((x) => x.id === id);
+  root.querySelector('#pay-rows').addEventListener('click', (e) => {
+    const ed = e.target.closest('[data-pedit]'), vo = e.target.closest('[data-pvoid]');
+    if (ed) openPayEdit(payById(ed.dataset.pedit));
+    if (vo) openPayVoid(payById(vo.dataset.pvoid));
+  });
+  function openPayEdit(p) {
+    const m = openModal(`<h3>Fix a cash payment</h3><p class="muted" style="margin-top:0">${esc(fmtDate(p.paid_at || p.created_at))}. This changes the record only. It does not move the paid-until date.</p>
+      <div class="row gap"><label class="grow">Amount (${esc(p.currency || ocur)})<input type="number" id="pe-amt" min="0" step="0.01" value="${esc(p.amount)}" /></label>
+        <label class="grow">Receipt number<input type="text" id="pe-ref" value="${esc(p.reference || '')}" /></label></div>
+      <label>Note<input type="text" id="pe-note" value="${esc(p.note || '')}" /></label>
+      <div class="dialog-actions"><button class="btn" type="button" data-x>Cancel</button><button class="btn primary" type="button" id="pe-go">${holdLabel('save', 'Hold to save')}</button></div>`);
+    cancelBtn(m);
+    onHold(m.el.querySelector('#pe-go'), async () => {
+      await rpc('dev_edit_payment', { p_id: p.id, p: { amount: m.el.querySelector('#pe-amt').value, reference: m.el.querySelector('#pe-ref').value, note: m.el.querySelector('#pe-note').value } });
+      m.close(); toast('Saved.'); afterChange();
+    });
+  }
+  function openPayVoid(p) {
+    const latest = !!(sub && p.period_to && sub.current_period_end && Math.abs(new Date(sub.current_period_end) - new Date(p.period_to)) < 2000);
+    const m = openModal(`<h3>Cancel this payment?</h3><p class="muted" style="margin-top:0">${esc(fmtMoney(p.amount, p.currency))} &middot; ${esc(p.reference || '')}</p>
+      <p>It stays in the list as Refunded and no longer counts as income.</p>
+      <label class="check"><input type="checkbox" id="pv-roll" ${latest ? 'checked' : 'disabled'} /> Also move paid-until back${p.period_from ? ` to ${esc(fmtDate(p.period_from))}` : ''}</label>
+      <p class="hint">${latest ? 'This is the payment that set the current paid-until date.' : 'Not available: this payment did not set the current paid-until date (it is not the latest one, or it was a top-up). Fix the date on the Subscription tab if needed.'}</p>
+      <label>Reason (optional)<input type="text" id="pv-why" /></label>
+      <div class="dialog-actions"><button class="btn" type="button" data-x>Back</button><button class="btn danger hold" type="button" id="pv-go">${holdLabel('rotate-ccw', 'Hold to cancel payment')}</button></div>`);
+    cancelBtn(m);
+    onHold(m.el.querySelector('#pv-go'), async () => {
+      await rpc('dev_void_payment', { p_id: p.id, p_rollback: latest && m.el.querySelector('#pv-roll').checked, p_reason: m.el.querySelector('#pv-why').value });
+      m.close(); toast('Payment cancelled.'); afterChange();
+    }, { ms: 1100 });
+  }
+  const exportCsv = () => {
+    const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = [['Date', 'Via', 'Reference', 'Period from', 'Period to', 'Amount', 'Currency', 'Status', 'Note'],
+      ...d.payments.map((p) => [toInputDate(p.paid_at || p.created_at), SOURCES[p.source] || p.source, p.reference, toInputDate(p.period_from), toInputDate(p.period_to), p.amount, p.currency, p.status, p.note])];
+    downloadText(`${name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'business'} payments.csv`, rows.map((r) => r.map(cell).join(',')).join('\r\n'));
+  };
+  root.querySelector('#pay-csv').onclick = exportCsv;
+
+  // ---- the "..." menu in the header ----
+  root.querySelector('#act-more').onclick = (e) => {
+    e.stopPropagation();
+    document.getElementById('row-menu')?.remove();
+    const r = e.currentTarget.getBoundingClientRect(), menu = document.createElement('div');
+    menu.className = 'menu row-menu'; menu.id = 'row-menu'; menu.setAttribute('role', 'menu');
+    menu.style.cssText = `left:auto;right:${Math.max(8, window.innerWidth - r.right)}px;top:${r.bottom + 4}px`;
+    const item = (id, ic, label, off = false) => `<button type="button" role="menuitem" data-m="${id}" ${off ? 'disabled' : ''}>${icon(ic, 18)}${esc(label)}</button>`;
+    const suspended = sub && ['suspended', 'cancelled'].includes(sub.status);
+    menu.innerHTML = item('edit', 'pencil', 'Edit business details', ro) + item('devices', 'smartphone', 'Edit devices', ro || !sub)
+      + (sub ? item('status', suspended ? 'circle-check' : 'ban', suspended ? 'Reactivate' : 'Suspend', ro) : '')
+      + item('csv', 'download', 'Export payments (CSV)', !d.payments.length) + item('id', 'copy', 'Copy business id');
+    document.body.appendChild(menu);
+    const off = () => { menu.remove(); document.removeEventListener('click', off, true); };
+    menu.onclick = (ev) => {
+      const b = ev.target.closest('[data-m]'); if (!b || b.disabled) return; ev.stopPropagation(); off();
+      ({ edit: openEdit, devices: openDevices, csv: exportCsv, id: () => copyText(org), status: () => openStatus(suspended ? (sub.current_period_end && sub.status !== 'trial' ? 'active' : 'trial') : 'suspended') })[b.dataset.m]();
+    };
+    menu.querySelector('button:not([disabled])')?.focus();
+    setTimeout(() => document.addEventListener('click', off, true), 0);
+    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') off(); }, { once: true });
+  };
+
   // payment link (online): the server works out the price, we only show the link
   root.querySelector('#lk-make')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget; btn.disabled = true;
@@ -342,5 +548,6 @@ export async function renderBusiness(root, org, tab = '') {
     } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
   });
 
+  if (action === 'edit-devices') { try { history.replaceState(null, '', `#/business/${encodeURIComponent(org)}/${current}`); } catch (e) { /* ignore */ } openDevices(); }
   loadSteps(org).then((steps) => { const host = root.querySelector('#cl'); if (host) renderChecklist(host, d, steps, org, () => renderChecklist(host, d, steps, org)); });
 }

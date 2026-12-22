@@ -678,3 +678,20 @@ html[data-density=compact] td.ract,html[data-density=compact] td.chk{padding-blo
 .pal-note{padding:6px var(--sp-4);font-size:var(--fs-cap);color:var(--text-muted);border-top:1px solid var(--border-faint);background:var(--bg-subtle)}
 .pal-note[hidden]{display:none}
 .attn-main b .badge{display:inline-flex;margin-left:6px;vertical-align:middle}
+
+
+/* ---- editing a business (Devs 0.06): dialogs, device stepper, device usage, payment actions ---- */
+.dialog{max-height:calc(100vh - 2 * var(--sp-4));max-height:calc(100dvh - 2 * var(--sp-4));overflow-y:auto}
+.qty{display:flex;align-items:center;justify-content:center;gap:var(--sp-3);margin:var(--sp-3) 0 var(--sp-4)}
+.qty input{width:110px;min-height:56px;text-align:center;font-size:var(--fs-title);font-weight:650;font-variant-numeric:tabular-nums}
+.qty .ic-btn{width:48px;height:48px;border:1px solid var(--border-strong);color:var(--text-main)}
+.qty .ic-btn:hover{background:var(--bg-hover)}
+.keep-list{list-style:none;margin:0 0 var(--sp-3);padding:0;max-height:220px;overflow:auto;border:1px solid var(--border-subtle);border-radius:var(--radius-md)}
+.keep-list li{padding:8px 12px;border-bottom:1px solid var(--border-faint)}.keep-list li:last-child{border-bottom:0}
+.keep-list .check{margin:0}
+.usage{margin:0 0 var(--sp-1);color:var(--text-secondary)}
+.usage b{color:var(--text-main)}
+details.signed-out{margin-top:var(--sp-4);border-top:1px solid var(--border-faint);padding-top:var(--sp-2)}
+details.signed-out summary{cursor:pointer;color:var(--text-muted);padding:var(--sp-2) 0}
+details.signed-out table{margin-top:var(--sp-1)}
+#dv-top{margin:0 0 var(--sp-3)}

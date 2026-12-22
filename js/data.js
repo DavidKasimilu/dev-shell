@@ -3,6 +3,7 @@ import { supabase } from './supabase.js';
 import { localizeAnalytics } from './fx.js';
 import { state } from './state.js';
 import { attentionItems } from './views/overview.js';
+import { fmtDate, fmtMoney } from './ui.js';
 
 let biz = { at: 0, p: null };
 export function getBusinesses(force = false) {
@@ -62,4 +63,43 @@ export async function startDetailIndex(list, onProgress = () => {}) {
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
+}
+
+// ---- readable history for one business: turns audit rows into "Devices 3 -> 5" style lines ----
+const FIELD = {
+  devices_allowed: ['Devices', (v) => v], status: ['Status', (v) => v], period_months: ['Billing period', (v) => `${v} mo`],
+  price_per_device_month: ['Own price per device', (v) => (v == null ? 'list price' : v)], discount_percent: ['Client discount', (v) => `${v ?? 0}%`],
+  mode: ['Mode', (v) => v], source: ['Paid via', (v) => v], trial_ends_at: ['Trial ends', (v) => fmtDate(v)], current_period_end: ['Paid until', (v) => fmtDate(v)],
+  grace_days_override: ['Grace days', (v) => (v == null ? 'default' : v)], notes: ['Notes', () => 'changed'],
+};
+const arrow = (a, b) => `${a} \u2192 ${b}`;
+const why = (d) => (d?.reason ? ` \u00b7 ${d.reason}` : '');
+const EXPLICIT = {
+  DEVICES_CHANGED: (d) => ({ ic: 'smartphone', tone: 'info', title: `Devices ${arrow(d.from, d.to)}`, sub: `${d.signed_out ? `${d.signed_out} signed out` : 'No device signed out'}${d.topup ? ` \u00b7 top-up ${fmtMoney(d.topup)}` : ''}${why(d)}` }),
+  STATUS_CHANGED: (d) => ({ ic: d.to === 'suspended' || d.to === 'cancelled' ? 'ban' : 'circle-check', tone: d.to === 'active' || d.to === 'trial' ? 'ok' : 'bad', title: `Status ${arrow(d.from, d.to)}`, sub: why(d).slice(3) }),
+  SHOP_RENAMED: (d) => ({ ic: 'store', tone: 'muted', title: `Shop renamed to "${d.to}"`, sub: `was "${d.from}"` }),
+  KICK_ALL: (d) => ({ ic: 'monitor-off', tone: 'muted', title: `All devices signed out (${d.signed_out})`, sub: why(d).slice(3) }),
+  PAYMENT_EDIT: (d) => ({ ic: 'receipt', tone: 'muted', title: 'Payment corrected', sub: `Amount ${arrow(d.amount?.[0], d.amount?.[1])} \u00b7 receipt ${arrow(d.reference?.[0] || '-', d.reference?.[1] || '-')}` }),
+  PAYMENT_VOID: (d) => ({ ic: 'rotate-ccw', tone: 'warn', title: `Payment cancelled (${fmtMoney(d.amount)})`, sub: `${d.reference || ''}${d.rolled_back_to ? ` \u00b7 paid until moved back to ${fmtDate(d.rolled_back_to)}` : ''}${why(d)}` }),
+  CASH_PAYMENT: (d) => ({ ic: 'banknote', tone: 'ok', title: `Cash payment ${fmtMoney(d.amount)}`, sub: `${d.months} month(s) \u00b7 ${d.reference || ''}` }),
+  FREE_DAYS: (d) => ({ ic: 'gift', tone: 'ok', title: `${d.days} free days added`, sub: `until ${fmtDate(d.until)}${why(d)}` }),
+  DISCOUNT_ADD: (d) => ({ ic: 'percent', tone: 'muted', title: `Discount added (${d.kind === 'percent' ? `${d.value}%` : fmtMoney(d.value)})`, sub: why(d).slice(3) }),
+};
+function describe(r) {
+  const d = r.detail || {};
+  if (EXPLICIT[r.action]) return EXPLICIT[r.action](d);
+  if (r.table_name === 'platform_subscriptions' && r.action === 'UPDATE' && d.before && d.after) {
+    const lines = Object.keys(FIELD).filter((k) => JSON.stringify(d.before[k] ?? null) !== JSON.stringify(d.after[k] ?? null))
+      .map((k) => `${FIELD[k][0]} ${arrow(FIELD[k][1](d.before[k]), FIELD[k][1](d.after[k]))}`);
+    return lines.length ? { ic: 'tag', tone: 'muted', title: 'Subscription changed', sub: lines.join(' \u00b7 ') } : null;   // only timestamps moved: nothing to show
+  }
+  if (r.table_name === 'platform_subscriptions' && r.action === 'INSERT') return { ic: 'tag', tone: 'ok', title: 'Subscription created', sub: `${d.devices_allowed ?? ''} devices` };
+  return { ic: 'scroll-text', tone: 'muted', title: humanAction(r.action), sub: r.table_name || '' };
+}
+// rows -> feed items for one business. Rows the database writes on its own (INSERT / UPDATE) are hidden when a clearer line was written at the same moment.
+export function auditEvents(rows, org) {
+  const mine = auditForOrg(rows, org);
+  const explicit = mine.filter((r) => !['INSERT', 'UPDATE', 'DELETE'].includes(r.action)).map((r) => new Date(r.at).getTime());
+  return mine.filter((r) => !['INSERT', 'UPDATE', 'DELETE'].includes(r.action) || !explicit.some((t) => Math.abs(t - new Date(r.at).getTime()) < 3000))
+    .map((r) => { const x = describe(r); return x && { at: r.at, tone: x.tone, ic: x.ic, title: x.title, sub: `${x.sub ? `${x.sub} \u00b7 ` : ''}By ${r.actor_email || 'the system'}` }; }).filter(Boolean);
 }
